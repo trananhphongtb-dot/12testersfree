@@ -1527,8 +1527,8 @@
     page(isNew ? t("addApp") : t("edit"), `
       ${isNew ? `<div class="card pre">
         <h4 style="margin-top:0">${esc(t("preConsole"))}</h4>
-        <button class="link" id="ptogg" style="display:block">▾ ${esc(t("guideToggle"))}</button>
-        <div id="pmore" class="hidden">
+        <button class="link" id="ptogg" style="display:block">▴ ${esc(t("guideToggle"))}</button>
+        <div id="pmore">
           <div class="warn">⚠️ ${esc(t("preWarn"))}</div>
           ${copyRowHtml()}
           <div class="btns"><button class="btn ghost" id="pconsole">${IC.ext} ${esc(t("goConsole"))}</button>
