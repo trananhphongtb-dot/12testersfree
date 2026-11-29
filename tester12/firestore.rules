@@ -1,5 +1,5 @@
 rules_version = '2';
-// Quy tắc bảo mật cho 12 Testers Free (bản 3.6).
+// Quy tắc bảo mật cho 12 Testers Free (bản 3.6.4).
 // Dán toàn bộ vào Firebase Console > Firestore Database > Rules > Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -101,6 +101,8 @@ service cloud.firestore {
           && changed().hasOnly(['appReports', 'locked'])
           && request.resource.data.appReports.diff(resource.data.get('appReports', {})).affectedKeys().hasOnly([me()])
           && request.resource.data.appReports[me()].r in ['repPay', 'repHeavy', 'repCrash']
+          && str(request.resource.data.appReports[me()].get('name', ''), 40)
+          && request.resource.data.appReports[me()].get('at', 0) is int
           && (!('locked' in changed()) || request.resource.data.locked == (request.resource.data.appReports.size() >= 2)))
         ||
         // người test báo "không cài được" (chỉ sửa dòng của chính mình)
