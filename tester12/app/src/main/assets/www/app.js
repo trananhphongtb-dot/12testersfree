@@ -92,21 +92,19 @@
     if (A && A.openApp) { try { A.openApp(a.pkg); return; } catch (e) {} }
     openUrl(playUrl(a.pkg));
   }
-  // Gỡ app khỏi máy: app đã cài -> hộp thoại gỡ của hệ thống; app chưa cài ->
-  // mở trang Google Play của app đó để gỡ/cài từ Play (kèm toast giải thích).
-  // Kiểm tra đã cài chưa TRƯỚC: app chưa cài thì hệ thống không có gì để gỡ,
-  // hộp thoại gỡ không hiện — trường hợp này mở Play thay vì chỉ báo.
+  // Gỡ app khỏi máy: mở thẳng trang Google Play của app đó để bấm nút Gỡ ở
+  // đó (Phong: nút gỡ trên CH Play nhanh hơn hệ thống). Đường gọi hộp thoại
+  // gỡ của hệ thống (ACTION_DELETE) đã bỏ: trên máy Phong sau khi bấm xác
+  // nhận không có gì xảy ra. Bảng xác nhận trong app vẫn giữ.
   function uninstallApp(pkg) {
     if (!pkg) return "missing";
-    if (A && A.isInstalled) { try { if (!A.isInstalled(pkg)) { openUrl("market://details?id=" + pkg); return "missing"; } } catch (e) {} }
-    if (A && A.uninstallApp) { try { A.uninstallApp(pkg); return "native"; } catch (e) {} }
     openUrl(A ? "market://details?id=" + pkg : playUrl(pkg));
     return "play";
   }
   async function uninstallTap(a) {
     if (!(await ask(t("uninstallAsk", { name: a.name }), t("uninstallBtn"), true))) return;
-    const r = uninstallApp(a.pkg);
-    toast(t(r === "native" ? "uninstallOpen" : r === "missing" ? "uninstallOpenPlay" : "uninstallPlay"));
+    uninstallApp(a.pkg);
+    toast(t("uninstallOpenPlay"));
   }
   const optinUrl = pkg => "https://play.google.com/apps/testing/" + pkg;
   const playUrl = pkg => "https://play.google.com/store/apps/details?id=" + pkg;
@@ -638,7 +636,7 @@
   const legend = () => `<div class="legend"><span class="a">${esc(t("stA"))}</span><span class="p">${esc(t("stP"))}</span><span class="r">${esc(t("stR"))}</span><span class="m">${esc(t("stM"))}</span></div>`;
 
   // ================================================================ 3.0 — dữ liệu & nhiệm vụ ngày
-  const MISSION = 12, STALE_DAYS = 15, UPD_GAP_DAYS = 7, IDLE_DAYS = 5;
+  const MISSION = 12, STALE_DAYS = 15, IDLE_DAYS = 5;
   // hạn test của 1 app: 14 ngày kể từ ngày đăng + 7 ngày cho mỗi lần gia hạn
   const BASE_DAYS = 14, EXT_DAYS = 7, EXT_COST = 10;
   const extCount = a => (a && a.extCount) || 0;
@@ -666,13 +664,14 @@
   const hasIssue = a => issList(a).length >= 2;
 
   // có bản cập nhật không, và có nhận được +5⭐ cập nhật không
+  // Chỉ còn đường tự động: bản mới nhất (a.ver) tự lên khi chủ app mở app
+  // với bản mới đã cài, hoặc khi 2 người test báo cùng phiên bản mới
+  // (reportVersion). Không còn báo cập nhật thủ công (upAt) nữa.
   function updState(a, j) {
     if (!j) return { has: false, can: false, iv: 0 };
-    const iv = verOf(a.pkg), auto = (a.ver || 0) > (j.ver || 0), man = !!a.upAt && ms(a.upAt) > (j.updAt || 0);
-    let can = false;
-    if (auto) can = iv >= a.ver && iv > (j.ver || 0);
-    else if (man) can = j.ver ? iv > j.ver : installState(a.pkg).installed;
-    return { has: auto || man, can, iv };
+    const iv = verOf(a.pkg), auto = (a.ver || 0) > (j.ver || 0);
+    const can = auto && iv >= (a.ver || 0);
+    return { has: auto, can, iv };
   }
 
   const needList = () => availApps().filter(a => !doneTodayJ(jOf(a))).sort(cmpApps);
@@ -826,7 +825,7 @@
     paintTest(m); pushMission(); refreshDot();
   }
   function rowHtml(a, kind) {
-    const own = isOwn(a), j = jOf(a), us = updState(a, j), td = doneTodayJ(j), up = daysUp(a), bd = [];
+    const own = isOwn(a), j = jOf(a), td = doneTodayJ(j), up = daysUp(a), bd = [];
     const isES = kind === "err" || kind === "stop";
     if (own) bd.push(`<span class="b w">${esc(t("ownerBadge"))}</span>`);
     if (isES) {
@@ -841,13 +840,12 @@
       if (a.paused) bd.push(`<span class="b wa">⏸ ${esc(t("bPaused"))}</span>`);
       // Tab Đã test đã nói rõ trạng thái nên không cần huy hiệu "Đã test hôm nay".
       if (!own && kind !== "done") bd.push(td ? `<span class="b ok">✓ ${esc(t("bToday"))}</span>` : j ? `<span class="b wa">⏳ ${esc(t("bNotToday"))}</span>` : `<span class="b">${esc(t("bNever"))}</span>`);
-      if (!own && us.has) bd.push(`<span class="b wa">⤓ ${esc(t("bUpd"))}</span>`);
       if (hasIssue(a)) bd.push(`<span class="b er">⚠ ${esc(t("bLink"))}</span>`);
       if (a.errored) bd.push(`<span class="b er">⚠ ${esc(t("bError"))}</span>`);
       if (a.locked) bd.push(`<span class="b er">🔒 ${esc(t("repLocked"))}</span>`);
     }
     const go = own ? "" : a.paused ? `<span class="go dn">⏸</span>`
-      : td ? (us.has ? `<span class="go">⤓ +${ST.upd}⭐</span>` : `<span class="go dn">✓</span>`) : `<span class="go">+${ST.test}⭐</span>`;
+      : td ? `<span class="go dn">✓</span>` : `<span class="go">+${ST.test}⭐</span>`;
     // Nút Mở cho mọi app; nút Gỡ bé chỉ ở app lỗi / app đã dừng.
     // App không còn trên máy → hiện nhãn "✓ Đã gỡ" thay nút Gỡ (kiểm tra lúc vẽ
     // thẻ bằng installState sẵn có; không cầu/không có pkg thì mặc định hiện
@@ -976,8 +974,7 @@
     }
     if (today1) {
       return head + `<div class="okbox">${IC.check}<div>${esc(t("todayTested"))}<small>${esc(t("comeBack"))}</small></div></div>
-        ${us.has ? `${stepRow("upd", us.can, t("stepUpd"), us.can ? t("updReady", { p: ST.upd }) : t("updHint", { p: ST.upd }), us.can ? "" : `<button class="pill" data-x="upd">⤓ ${esc(t("btnUpdate"))}</button>`)}
-        <button class="btn bl block" data-x="claim" style="margin-top:10px">${esc(t("claimUpd", { p: ST.upd }))}</button>` : ""}`;
+        ${us.has && !us.can ? stepRow("upd", false, t("stepUpd"), t("updHint", { p: ST.upd }), `<button class="pill" data-x="upd">⤓ ${esc(t("btnUpdate"))}</button>`) : ""}`;
     }
     const shots = `<div class="step col ${p.imgs.length ? "ok" : "no"}" data-st="shot">
         <div class="srow"><span class="n">${p.imgs.length ? "✓" : "✗"}</span>
@@ -988,7 +985,7 @@
       ${stepRow("inst", instOk, t("stepInstall"), instOk ? t("instOk") : st.installed ? t("instNotPlay") : t("instHint"),
         instOk ? "" : `<button class="pill" data-x="gplay">⤓ ${esc(t("btnInstall"))}</button>`)}
       ${!instOk ? (iss ? `<div class="issme">⚠ ${esc(t("issSent", { r: t(iss.r) }))}</div>` : `<button class="link muted" data-x="cant" style="display:block;margin:2px auto 0">${esc(t("cantInstall"))}</button>`) : ""}
-      ${us.has ? stepRow("upd", us.can, t("stepUpd"), us.can ? t("updReady", { p: ST.upd }) : t("updHint", { p: ST.upd }), us.can ? "" : `<button class="pill" data-x="upd">⤓ ${esc(t("btnUpdate"))}</button>`) : ""}
+      ${us.has && !us.can ? stepRow("upd", false, t("stepUpd"), t("updHint", { p: ST.upd }), `<button class="pill" data-x="upd">⤓ ${esc(t("btnUpdate"))}</button>`) : ""}
       ${stepRow("use", used, t("stepUse"), used ? t("usedSec", { s: Math.floor(p.used / 1000) }) : p.used ? t("useMore", { s: Math.ceil((USE_MS - p.used) / 1000) }) : t("useHint"),
         used ? "" : `<button class="pill" data-x="use">▶ ${esc(t("openBtn"))}</button>`)}
       ${shots}
@@ -1034,7 +1031,6 @@
       }
       else if (k === "del") { p.imgs.splice(+b.dataset.i || 0, 1); paint(); }
       else if (k === "send") submitTest(a, b, inner, paint);
-      else if (k === "claim") claimUpdate(a, b, paint);
     });
   }
 
@@ -1081,22 +1077,6 @@
       touchOwn();
       pushMission();
       afterTest(a, stars, bonus, completed);
-    } catch (e) { busy(btn, false); toast(failMsg(e)); }
-  }
-  async function claimUpdate(a, btn, paint) {
-    const j = jOf(a), us = updState(a, j);
-    if (!us.can) { toast(t("updNot")); return; }
-    busy(btn, true);
-    try {
-      const b = db.batch(), now = Date.now();
-      b.update(testerRef(a.id, S.user.uid), { ver: us.iv });
-      b.update(userRef().collection("joined").doc(a.id), { ver: us.iv, updAt: now });
-      awardInfo(b, ST.upd, false);
-      await b.commit();
-      gotAward(ST.upd, false); Object.assign(j, { ver: us.iv, updAt: now });
-      reportVersion(a, us.iv);
-      toast(t("updOk", { p: ST.upd })); paint();
-      const m = $("#main"); if (m && S.tab === "test") paintTest(m);
     } catch (e) { busy(btn, false); toast(failMsg(e)); }
   }
   // sau khi test xong: cộng sao + gợi ý app tiếp theo
@@ -1271,6 +1251,13 @@
       ev.stopPropagation();
       const a = S.mine.find(x => x.id === b.dataset.openmine); if (a) openAppTap(a);
     });
+    // Icon thông báo (ảnh chờ duyệt / báo cáo mới): bấm mở thẳng tới chỗ xem.
+    $$("[data-alert]", m).forEach(b => b.onclick = ev => {
+      ev.stopPropagation();
+      const a = S.mine.find(x => x.id === b.dataset.alert); if (!a) return;
+      if (S.openMine !== a.id) { S.openMine = a.id; markMineSeen(a.id); refreshMineBadge(); paintMine(m); }
+      setTimeout(() => { const t = b.dataset.to === "rep" ? $(".issbox", m) : ($("[data-pend]", m) || $(".issbox", m)); if (t) t.scrollIntoView({ block: "start" }); }, 60);
+    });
     $$("[data-reopen]", m).forEach(b => b.onclick = async () => {
       try { await appRef(b.dataset.reopen).update({ done: false, active: true }); S.apps = null; S.mine = null; renderTab(); } catch (e) { toast(failMsg(e)); }
     });
@@ -1304,6 +1291,9 @@
       if (el && a) bindMineExpanded(el, a);
     }
   }
+  // Báo cáo mới chưa xem (so với lần mở tab Mine gần nhất): để hiện dòng
+  // thông báo gọn trên nút Mở cùng với số ảnh chờ duyệt.
+  const repNewCount = a => { const snap = mineSeen(a.id); const rep = repCount(a); return snap ? Math.max(0, rep - (snap.rep || 0)) : rep; };
   function mineCard(a) {
     const ts = S.mineT[a.id] || [], n = ts.length, target = a.target || 12, pend = pendOf(a), od = okDays(ts);
     const open = S.openMine === a.id;
@@ -1312,9 +1302,15 @@
     if (isExpired(a)) chips.unshift(`<span class="chip wa">⏰ ${esc(t("expiredLbl"))}</span>`);
     chips.push(`<span class="chip">${daysLeft(a) >= 0 ? esc(t("daysLeft", { n: daysLeft(a) })) : esc(t("expiredLbl"))}</span>`);
     if (a.active === false) chips.unshift(`<span class="chip">${esc(t("hidden"))}</span>`);
+    // 2 icon nhỏ gọn ngay trên nút Mở: ảnh chờ duyệt / báo cáo mới
+    const rn = repNewCount(a);
+    const alertIcons = (pend || rn) ? `<span class="micons">`
+      + (pend ? `<button class="mic" data-alert="${esc(a.id)}" data-to="pend" aria-label="${esc(t("pendingN", { n: pend }))}">📷<i>${pend}</i></button>` : "")
+      + (rn ? `<button class="mic warn" data-alert="${esc(a.id)}" data-to="rep" aria-label="${esc(t("repNew", { n: rn }))}">⚠<i>${rn}</i></button>` : "")
+      + `</span>` : "";
     return `<div class="mc ${open ? "open" : ""}" data-mine="${esc(a.id)}">
       <div class="row">${iconHtml(a, "s")}<div class="grow"><div class="nm ell">${esc(a.name)}</div>
-        <div class="chips">${chips.join("")}</div></div>${pend ? `<span class="badge">${esc(t("pendingN", { n: pend }))}</span>` : ""}<button class="mini open" data-openmine="${esc(a.id)}">▶ ${esc(t("openAppBtn"))}</button></div>
+        <div class="chips">${chips.join("")}</div></div><div class="racts">${alertIcons}<button class="mini open" data-openmine="${esc(a.id)}">▶ ${esc(t("openAppBtn"))}</button></div></div>
       ${a.paused ? `<div class="issme" style="margin-top:8px">⏸ ${esc(t("pausedOwn", { n: missionT() }))}</div>` : ""}
       ${issBoxHtml(a)}${repBoxHtml(a)}
       ${open ? `<div class="xp" data-stop>${mineExpandedHtml(a, ts)}</div>` : ""}
@@ -1329,7 +1325,6 @@
       ${ts.length ? ts.map(x => `<div class="trow"><div class="avatar">${esc((x.name || "?")[0].toUpperCase())}</div><b class="ell">${esc(x.name)}</b>
         <span class="sub">${esc(t("nDays", { n: Object.keys(x.sub || {}).length }))}</span></div>`).join("") : `<p class="sub" style="margin:0">${esc(t("noTesters"))}</p>`}` : ""}
       <div class="mbtns"><button class="btn ghost small" data-act="extend">⏳ ${esc(t("extendBtn"))} · ${EXT_COST}⭐</button>
-        <button class="btn bl small" data-act="upd">⤓ ${esc(t("ownerUpd"))}</button>
         <button class="btn ghost small" data-act="done">🏁 ${esc(t("ownerDone"))}</button>
         <button class="btn ghost small" data-act="more">⋯ ${esc(t("moreBtn"))}</button></div>`;
   }
@@ -1341,12 +1336,7 @@
       const txt = t("shareText", { name: a.name }) + "\n" + optinUrl(a.pkg);
       if (A) A.share(txt); else copyText(txt).then(() => toast(t("copied")));
     } else if (k === "edit") addAppPage(a);
-    else if (k === "upd") {
-      const last = ms(a.upAt), gap = last ? UPD_GAP_DAYS - Math.floor((Date.now() - last) / 86400000) : 0;
-      if (gap > 0) return toast(t("ownerUpdWait", { d: gap }));
-      if (!(await ask(t("ownerUpdAsk", { p: ST.upd }), t("ownerUpd")))) return;
-      try { await appRef(a.id).update({ upAt: FV.serverTimestamp() }); a.upAt = new Date(); S.apps = null; toast(t("ownerUpdOk")); } catch (e) { toast(failMsg(e)); }
-    } else if (k === "extend") {
+    else if (k === "extend") {
       if ((S.me.stars || 0) < EXT_COST) return toast(t("extendNeed", { c: EXT_COST }));
       if (extBusy.has(a.id)) return;
       if (!(await ask(t("extendAsk", { c: EXT_COST }), t("extendBtn")))) return;
@@ -1439,8 +1429,6 @@
       if (a.paused) items.push({ hot: true, ic: "⏸", title: t("nPaused", { name: a.name }), sub: t("nPausedSub", { n: missionT() }), act: "test" });
     });
     (S.rejs || []).forEach(r => items.push({ hot: false, ic: "✗", title: t("nReject", { name: r.app, day: r.day }), sub: r.why }));
-    const ups = availApps().filter(a => updState(a, jOf(a)).has).length;
-    if (ups) items.push({ hot: false, ic: "⤓", title: t("nUpdates", { n: ups }), sub: t("nUpdatesSub", { p: ST.upd }), act: "test" });
     return items;
   }
   async function openNotif() {
@@ -1829,6 +1817,26 @@
   function effectiveLastFrom(c) { return c.lastFrom || LS.get(chatFromKey(c.id), null); }
   const isChatUnread = c => { const lf = effectiveLastFrom(c); return !!lf && lf !== S.user.uid && ms(c.updatedAt) > chatReadAt(c.id); };
   const unreadChatCount = () => (S.chats || []).filter(isChatUnread).length;
+  // Gộp chat theo người đối diện: tab Chat chỉ hiện mỗi người 1 hàng, không
+  // tách theo từng app nữa (cùng 1 người báo cáo nhiều app vẫn chỉ 1 mục).
+  const otherUidOf = c => (c.participants || []).find(u => u !== S.user.uid);
+  const otherNameOf = c => { const o = otherUidOf(c); return (c.names && c.names[o]) || (o === c.ownerUid ? c.ownerName : "") || t("repAnon"); };
+  function groupChats(list) {
+    const map = new Map();
+    (list || []).forEach(c => { const o = otherUidOf(c); if (!o) return;
+      if (!map.has(o)) map.set(o, { uid: o, name: "", chats: [] });
+      map.get(o).chats.push(c); });
+    const groups = [...map.values()];
+    groups.forEach(g => {
+      g.chats.sort((x, y) => ms(y.updatedAt) - ms(x.updatedAt));
+      g.last = g.chats[0];
+      g.unread = g.chats.filter(isChatUnread).length;
+      g.apps = [...new Set(g.chats.map(c => c.appName).filter(Boolean))];
+      g.name = g.chats.map(otherNameOf).find(Boolean) || t("repAnon");
+    });
+    groups.sort((x, y) => ms(y.last.updatedAt) - ms(x.last.updatedAt));
+    return groups;
+  }
   // Đánh dấu đã đọc: lấy mốc muộn nhất (giờ máy hoặc giờ tin cuối trên máy chủ)
   // để lệch đồng hồ không làm tin đã đọc hiện lại thành chưa đọc.
   function markChatRead(chatId) {
@@ -1920,7 +1928,13 @@
   async function openChatForApp(a) {
     if (a.ownerUid === S.user.uid) return;
     const id = await ensureChat(a);
-    if (id) openChatPage(id, a, a.ownerName || "");
+    if (!id) return;
+    // Chat mới tạo chưa kịp về qua listener: đưa vào dạng seed để luồng gộp
+    // mở được ngay, listener sẽ thay bằng doc thật sau (cùng id).
+    const seed = { id, appId: a.id, appName: a.name, ownerUid: a.ownerUid, ownerName: a.ownerName || "",
+      participants: [S.user.uid, a.ownerUid], names: { [S.user.uid]: S.me.name, [a.ownerUid]: a.ownerName || "" },
+      lastMsg: "", updatedAt: Date.now() };
+    openMergedChat(a.ownerUid, a.ownerName || "", seed);
   }
   async function openChatWithReporter(a, uid, name) {
     // Chủ app mở chat với người đã báo cáo app này. Chat đã được tạo lúc
@@ -1932,35 +1946,73 @@
         participants: [S.user.uid, uid], names: { [S.user.uid]: S.me.name, [uid]: name || "" },
         lastMsg: "", updatedAt: FV.serverTimestamp() });
     } catch (e) { toast(failMsg(e)); return; }
-    openChatPage(id, a, name || t("repAnon"));
+    const seed = { id, appId: a.id, appName: a.name, ownerUid: S.user.uid, ownerName: S.me.name || "",
+      participants: [S.user.uid, uid], names: { [S.user.uid]: S.me.name, [uid]: name || "" },
+      lastMsg: "", updatedAt: Date.now() };
+    openMergedChat(uid, name || t("repAnon"), seed);
   }
-  function openChatPage(chatId, a, whoName) {
-    // mở cuộc chat = đã đọc tới thời điểm này -> tắt dấu đỏ của chat này
-    markChatRead(chatId);
-    const pg = page(whoName || t("chatTitle"), `<div class="chatwrap"><div class="chatlog" id="clog"><div class="spinner"></div></div>
+  function openMergedChat(otherUid, otherName, seed) {
+    // Luồng chat gộp với 1 người: mọi tin nhắn với người đó từ mọi app, xếp
+    // theo thời gian, mỗi tin gắn nhãn tên app nhỏ. Báo cáo vốn đã gửi vào
+    // chat theo app nên tự gom vào luồng này. Gửi trả lời vào chat mới nhất
+    // với người đó; mở luồng là đã đọc hết các chat với người đó.
+    const group = () => {
+      let list = (S.chats || []).filter(c => otherUidOf(c) === otherUid);
+      if (seed && !list.some(c => c.id === seed.id)) list = [seed, ...list];
+      return list;
+    };
+    group().forEach(c => markChatRead(c.id));
+    const apps = [...new Set(group().map(c => c.appName).filter(Boolean))];
+    const pg = page(otherName || t("chatTitle"), `<div class="chatwrap"><div class="chatlog" id="clog"><div class="spinner"></div></div>
       <div class="chatbox"><input id="cmsg" maxlength="1000" placeholder="${esc(t("chatPh"))}"><button class="btn bl" id="csend">${esc(t("chatSend"))}</button></div></div>`);
     pg.classList.add("chatpg");
-    // hiện tên app ngay dưới tên người chat để chủ app biết tin này về app nào
-    if (a && a.name) { const h2 = $("h2", pg); if (h2) h2.innerHTML = esc(whoName || t("chatTitle")) + `<small class="chatsub">${esc(a.name)}</small>`; }
+    // hiện tên các app liên quan ngay dưới tên người chat
+    if (apps.length) { const h2 = $("h2", pg); if (h2) h2.innerHTML = esc(otherName || t("chatTitle")) + `<small class="chatsub">${esc(apps.join(" · "))}</small>`; }
     const log = $("#clog", pg);
-    const unsub = db.collection("chats").doc(chatId).collection("messages").orderBy("at").limit(100).onSnapshot(snap => {
-      if (!pg.isConnected) { unsub(); return; }
-      const rows = []; snap.forEach(d => rows.push(d.data()));
-      log.innerHTML = rows.length ? rows.map(m => `<div class="chatmsg ${m.from === S.user.uid ? "out" : "in"}"><div>${esc(m.text)}</div><small>${m.at ? hm(ms(m.at)) : ""}</small></div>`).join("")
-        : `<div class="empty"><p>${esc(t("chatEmpty"))}</p></div>`;
+    const byChat = {}; // chatId -> [tin nhắn]
+    const unsubs = [];
+    const subscribed = new Set();
+    const appNameOf = id => { const c = group().find(x => x.id === id) || (seed && seed.id === id ? seed : null); return c ? (c.appName || "") : ""; };
+    function paint() {
+      const all = [];
+      Object.entries(byChat).forEach(([cid, rows]) => rows.forEach(m => all.push({ cid, m })));
+      all.sort((x, y) => (ms(x.m.at) || 1e15) - (ms(y.m.at) || 1e15));
+      log.innerHTML = all.length ? all.map(({ cid, m }) => {
+        const tag = appNameOf(cid);
+        return `<div class="chatmsg ${m.from === S.user.uid ? "out" : "in"}">${tag ? `<small class="apptag">${esc(tag)}</small>` : ""}<div>${esc(m.text)}</div><small>${m.at ? hm(ms(m.at)) : ""}</small></div>`;
+      }).join("") : `<div class="empty"><p>${esc(t("chatEmpty"))}</p></div>`;
       log.scrollTop = log.scrollHeight;
-      // đang mở chat mà đối phương nhắn tới: tính là đã đọc luôn, tắt dấu đỏ
-      const last = rows[rows.length - 1];
-      if (last && last.from !== S.user.uid) { LS.set(chatReadKey(chatId), Math.max(chatReadAt(chatId), ms(last.at) || Date.now())); refreshChatBadge(); }
-    }, () => { log.innerHTML = `<div class="empty"><p>${esc(t("errNet"))}</p></div>`; });
+    }
+    function subChat(c) {
+      if (subscribed.has(c.id)) return; subscribed.add(c.id);
+      const un = db.collection("chats").doc(c.id).collection("messages").orderBy("at").limit(100).onSnapshot(snap => {
+        if (!pg.isConnected) { un(); return; }
+        const rows = []; snap.forEach(d => rows.push(d.data()));
+        byChat[c.id] = rows;
+        paint();
+        // đang mở luồng mà đối phương nhắn tới: tính là đã đọc luôn
+        const last = rows[rows.length - 1];
+        if (last && last.from !== S.user.uid) { LS.set(chatReadKey(c.id), Math.max(chatReadAt(c.id), ms(last.at) || Date.now())); refreshChatBadge(); }
+      }, () => {});
+      unsubs.push(un);
+    }
+    group().forEach(subChat);
+    // Chat mới với người này xuất hiện trong lúc đang mở (vd: họ báo cáo app
+    // khác) -> tự gắn listener để tin nhắn hiện vào luồng gộp.
+    const poll = setInterval(() => {
+      if (!pg.isConnected) { clearInterval(poll); unsubs.forEach(u => u()); return; }
+      group().forEach(subChat);
+    }, 3000);
     const send = async () => {
       const inp = $("#cmsg", pg); const text = inp.value.trim(); if (!text) return;
+      const g = group(); if (!g.length) return;
+      const target = g.slice().sort((x, y) => ms(y.updatedAt) - ms(x.updatedAt))[0];
       const btn = $("#csend", pg); if (btn.disabled) return; btn.disabled = true;
       inp.value = "";
       try {
-        const b = db.batch(), mr = chatRef(chatId).collection("messages").doc();
+        const b = db.batch(), mr = chatRef(target.id).collection("messages").doc();
         b.set(mr, { from: S.user.uid, text: text.slice(0, 1000), at: FV.serverTimestamp() });
-        b.update(chatRef(chatId), { lastMsg: text.slice(0, 200), updatedAt: FV.serverTimestamp(), lastFrom: S.user.uid });
+        b.update(chatRef(target.id), { lastMsg: text.slice(0, 200), updatedAt: FV.serverTimestamp(), lastFrom: S.user.uid });
         await b.commit();
       } catch (e) { toast(failMsg(e)); inp.value = text; } finally { btn.disabled = false; }
     };
@@ -1981,16 +2033,14 @@
         list.forEach(backfillChatSender);
       }
       if (S.tab !== "chat") return;
-      m.innerHTML = header(t("tabChat"), "", topRight()) + (list.length ? list.map(c => {
-        const other = c.participants.find(u => u !== S.user.uid);
-        const otherName = (c.names && c.names[other]) || (other === c.ownerUid ? c.ownerName : t("you"));
-        return `<div class="lrow" data-chat="${esc(c.id)}">${iconHtml({ name: c.appName, pkg: c.appId }, "s")}<div class="g"><div class="nm ell">${esc(otherName)}<small>${esc(c.appName)}</small></div><div class="mt"><span class="ell">${esc(c.lastMsg || t("chatEmpty"))}</span></div></div>${isChatUnread(c) ? `<span class="urdot"></span>` : ""}<span class="go">💬</span></div>`;
+      // 1 người = 1 hàng: tên người, tin mới nhất, tổng chưa đọc, tên các app
+      const groups = groupChats(list);
+      m.innerHTML = header(t("tabChat"), "", topRight()) + (groups.length ? groups.map(g => {
+        return `<div class="lrow" data-person="${esc(g.uid)}">${iconHtml({ name: g.name, pkg: g.last.appId }, "s")}<div class="g"><div class="nm ell">${esc(g.name)}<small>${esc(g.apps.join(" · "))}</small></div><div class="mt"><span class="ell">${esc(g.last.lastMsg || t("chatEmpty"))}</span></div></div>${g.unread ? `<span class="ucnt">${g.unread > 9 ? "9+" : g.unread}</span>` : ""}<span class="go">💬</span></div>`;
       }).join("") : `<div class="empty"><div class="big">💬</div><p>${esc(t("noChats"))}</p></div>`);
-      $$("[data-chat]", m).forEach(el => el.onclick = () => { const c = list.find(x => x.id === el.dataset.chat); if (!c) return;
-        const d = el.querySelector(".urdot"); if (d) d.remove(); // tắt dấu đỏ trên dòng này ngay
-        const other = c.participants.find(u => u !== S.user.uid);
-        const otherName = (c.names && c.names[other]) || (other === c.ownerUid ? c.ownerName : t("you"));
-        openChatPage(c.id, { id: c.appId, name: c.appName, ownerUid: c.ownerUid, ownerName: c.ownerName }, otherName); });
+      $$("[data-person]", m).forEach(el => el.onclick = () => { const g = groups.find(x => x.uid === el.dataset.person); if (!g) return;
+        const d = el.querySelector(".ucnt"); if (d) d.remove(); // tắt dấu đỏ trên dòng này ngay
+        openMergedChat(g.uid, g.name); });
       refreshDot(); refreshChatBadge();
     } catch (e) { console.error(e); return failBox(m, () => renderChat(m)); }
   }
