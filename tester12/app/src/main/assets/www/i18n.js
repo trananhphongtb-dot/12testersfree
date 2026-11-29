@@ -540,7 +540,7 @@ Object.assign(I18N.vi, {
   setupDone: "Hoàn thành", setupHint: "Chưa xong: bấm nút xác nhận ở mỗi bước bạn đã làm",
   iDidIt: "Tôi đã thực hiện", iDidItDone: "Đã thực hiện",
   missionLeft: "Còn {l}/{t} app chưa test", missionDone2: "Đã test xong, hãy test thêm", btnTest: "Test",
-  tabActive: "Đang test", tabStopped: "Đã dừng", tabTasks: "Nhiệm vụ",
+  tabActive: "Chưa test", tabStopped: "Dừng", tabTasks: "Nhiệm vụ",
   bToday: "Đã test hôm nay", bNotToday: "Chưa test hôm nay", bNever: "Chưa test bao giờ",
   ownerBadge: "Của bạn", openBtnOwn: "Mở",
   histToday: "Đã test hôm nay", histEver: "Đã từng test", nTimes: "Đã test {n} lần", lastTest: "Gần nhất {d}", nDays: "{n} ngày",
@@ -553,7 +553,7 @@ Object.assign(I18N.en, {
   setupDone: "Done", setupHint: "Not done yet: tap the confirm button on each step you've done",
   iDidIt: "I've done it", iDidItDone: "Done",
   missionLeft: "{l}/{t} apps left to test", missionDone2: "All done — test some more", btnTest: "Test",
-  tabActive: "Testing", tabStopped: "Stopped", tabTasks: "Missions",
+  tabActive: "To test", tabStopped: "Stopped", tabTasks: "Missions",
   bToday: "Tested today", bNotToday: "Not tested today", bNever: "Never tested",
   ownerBadge: "Yours", openBtnOwn: "Open",
   histToday: "Tested today", histEver: "Tested before", nTimes: "Tested {n}×", lastTest: "Last {d}", nDays: "{n} days",
@@ -576,7 +576,7 @@ Object.assign(I18N.en, { pausedHint: "This app is paused because its owner hasn'
 
 /* ===== 3.5: nhiệm vụ theo số app, gia hạn, app lỗi, chat ===== */
 Object.assign(I18N.vi, {
-  tabChat: "Chat", tabError: "App lỗi", tabDone: "Đã test",
+  tabChat: "Chat", tabError: "Lỗi", tabDone: "Đã test",
   testersCount: "Người test: {n}/{t}",
   bError: "Lỗi", errAppHidden: "App này đang bị lỗi, đã ẩn khỏi danh sách test.",
   expiredLbl: "Hết hạn", expiredHint: "App này đã hết hạn test, chủ app cần gia hạn.",
@@ -593,7 +593,7 @@ Object.assign(I18N.vi, {
   updNow: "Cập nhật ngay", updLater: "Để sau"
 });
 Object.assign(I18N.en, {
-  tabChat: "Chat", tabError: "Error apps", tabDone: "Tested",
+  tabChat: "Chat", tabError: "Errors", tabDone: "Tested",
   testersCount: "Testers: {n}/{t}",
   bError: "Error", errAppHidden: "This app has a reported issue and is hidden from the test list.",
   expiredLbl: "Expired", expiredHint: "This app's testing time is over; the owner needs to extend it.",
@@ -634,6 +634,7 @@ Object.assign(I18N.vi, {
   uninstallBtn: "Gỡ ứng dụng",
   uninstallAsk: "Gỡ \"{name}\" khỏi máy?",
   uninstallOpen: "Đã mở màn hình gỡ cài đặt. Bấm Gỡ để xác nhận.",
+  uninstallNotInstalled: "App này chưa được cài trên máy nên không có gì để gỡ.",
   uninstallPlay: "Không gỡ trực tiếp được — đã mở Google Play, bạn bấm Gỡ ở đó nhé.",
   nLocked: "App bị khóa vì bị báo cáo · {name}",
   nLockedSub: "Có 2 người báo cáo. Sửa xong bấm Đã sửa xong để mở lại."
@@ -661,6 +662,7 @@ Object.assign(I18N.en, {
   uninstallBtn: "Uninstall app",
   uninstallAsk: "Uninstall \"{name}\" from your phone?",
   uninstallOpen: "Opened the uninstall screen. Tap Uninstall to confirm.",
+  uninstallNotInstalled: "This app isn't installed on your phone, so there's nothing to uninstall.",
   uninstallPlay: "Couldn't uninstall directly — opened Google Play, tap Uninstall there.",
   nLocked: "App locked after reports · {name}",
   nLockedSub: "2 people reported it. Tap Fixed after fixing to reopen it."
