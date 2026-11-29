@@ -408,6 +408,13 @@ main { padding: calc(12px + var(--sb)) 12px calc(84px + env(safe-area-inset-bott
 .mini.open { border-color: var(--green); color: var(--green); }
 .mini.uninstall { border-color: var(--red); color: var(--red); }
 .mini.removed { border-color: var(--muted); color: var(--muted); }
+/* 3.6.7: dòng thông báo gọn trên nút Mở (thẻ Mine); số chưa đọc gộp theo người (tab Chat); nhãn app trong luồng chat gộp */
+.micons { display: flex; gap: 6px; justify-content: flex-end; }
+.mic { position: relative; font-size: 15px; line-height: 1; background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 4px 7px; cursor: pointer; }
+.mic.warn { color: var(--amber); }
+.mic i { position: absolute; top: -7px; right: -6px; background: var(--red); color: #fff; font-size: 10px; font-weight: 800; font-style: normal; min-width: 15px; height: 15px; border-radius: 999px; display: grid; place-items: center; padding: 0 3px; box-sizing: border-box; }
+.ucnt { background: var(--red); color: #fff; font-size: 11px; font-weight: 800; border-radius: 999px; padding: 2px 7px; flex: none; }
+.chatmsg .apptag { color: #666; font-weight: 700; margin-bottom: 2px; }
 .st3 { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
 .st3 b { display: block; font-size: 18px; }
 .st3 small { font-size: 11px; color: var(--muted); }
