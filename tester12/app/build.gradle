@@ -11,8 +11,13 @@ android {
         applicationId 'vn.tester12.free'
         minSdk 26
         targetSdk 36
-        versionCode 15
-        versionName '3.6.1'
+        versionCode 16
+        versionName '3.6.2'
+        // Chỉ giữ chip ARM dùng trên máy thật; bỏ x86/x86_64 (chỉ dùng cho máy ảo)
+        // để APK nhẹ đi ~23 MB (thư viện ML Kit đóng gói .so cho từng loại chip).
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
         manifestPlaceholders = [appLabel: '@string/app_name']
     }
 
