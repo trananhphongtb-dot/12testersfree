@@ -198,7 +198,7 @@ I18N.vi = {
   yourApp: "Đây là app của bạn — xem ở Trang chủ", goTask: "Bạn đang test app này — mở Nhiệm vụ",
   stepPlay: "Tải trên Google Play", stepShot: "Tải ảnh chụp màn hình", finishJoin: "Hoàn thành (+{p}⭐)",
   needGmail: "Hãy nhập Gmail dùng để test trước.", joinedOk: "Đã tham gia! Nhớ nộp ảnh mỗi ngày nhé.",
-  reportAsk: "Báo cáo nội dung này là spam, lừa đảo hoặc không phù hợp?", reportOk: "Đã gửi báo cáo. Cảm ơn bạn.",
+  reportOk: "Đã gửi báo cáo. Cảm ơn bạn.",
 
   tasksTitle: "Nhiệm vụ", tasksSub: "Nộp ảnh mỗi ngày, đủ 14 ngày",
   needBack: "Cần test lại", backHint: "{name} đang test app của bạn",
@@ -425,7 +425,7 @@ I18N.en = {
   yourApp: "This is your app — see Home", goTask: "You're testing this app — open Tasks",
   stepPlay: "Get it on Google Play", stepShot: "Upload a screenshot", finishJoin: "Complete (+{p}⭐)",
   needGmail: "Please enter your testing Gmail first.", joinedOk: "Joined! Remember to submit a screenshot daily.",
-  reportAsk: "Report this content as spam, scam or inappropriate?", reportOk: "Report sent. Thank you.",
+  reportOk: "Report sent. Thank you.",
 
   tasksTitle: "Tasks", tasksSub: "Submit a screenshot daily for 14 days",
   needBack: "Test back", backHint: "{name} is testing your app",
@@ -632,4 +632,56 @@ Object.assign(I18N.en, {
   testMoreAsk: "Want to test more apps?", testMoreYes: "Test more",
   updTitle: "New update available", updText: "Version {v} is on Google Play. Update now to get the latest features.",
   updNow: "Update now", updLater: "Later"
+});
+
+/* ===== 3.6: báo cáo mới + khóa app, nút gỡ, dấu chưa đọc ===== */
+Object.assign(I18N.vi, {
+  reportTitle: "Báo cáo app này",
+  reportSub: "Chọn lý do. Báo cáo sẽ được gửi cho chủ app dưới dạng tin nhắn.",
+  reportMsg: "⚠️ Báo cáo app \"{name}\": {r}",
+  reportOk: "Đã gửi báo cáo cho chủ app.",
+  reportOwn: "Đây là app của bạn, không cần báo cáo.",
+  reportLocked: "Đã gửi báo cáo. App đã bị khóa vì có 2 người báo cáo.",
+  repPay: "Yêu cầu thanh toán",
+  repPayH: "App bắt trả phí / mở khóa mới dùng được",
+  repHeavy: "Quá nặng",
+  repHeavyH: "App nặng, chạy chậm, tốn pin hoặc dung lượng",
+  repCrash: "Không mở được bị văng sớm",
+  repCrashH: "Mở app là văng ra ngay, không dùng được",
+  repLocked: "Đã khóa (2 báo cáo)",
+  repCount: "{n} báo cáo",
+  lockedHint: "App này đã bị khóa vì có 2 người báo cáo. Chủ app cần sửa rồi bấm Tải lại.",
+  repOwnerTitle: "{n} người đã báo cáo app này",
+  repLockedNote: "App đã bị khóa vì có 2 người báo cáo. Sửa xong thì bấm “Đã sửa xong” để mở lại.",
+  uninstallBtn: "Gỡ ứng dụng",
+  uninstallAsk: "Gỡ \"{name}\" khỏi máy?",
+  uninstallOpen: "Đã mở màn hình gỡ cài đặt. Bấm Gỡ để xác nhận.",
+  uninstallPlay: "Không gỡ trực tiếp được — đã mở Google Play, bạn bấm Gỡ ở đó nhé.",
+  nLocked: "App bị khóa vì bị báo cáo · {name}",
+  nLockedSub: "Có 2 người báo cáo. Sửa xong bấm Đã sửa xong để mở lại."
+});
+Object.assign(I18N.en, {
+  reportTitle: "Report this app",
+  reportSub: "Pick a reason. The report is sent to the owner as a chat message.",
+  reportMsg: "⚠️ Report for \"{name}\": {r}",
+  reportOk: "Report sent to the app owner.",
+  reportOwn: "This is your app, no need to report it.",
+  reportLocked: "Report sent. The app is now locked after 2 reports.",
+  repPay: "Requires payment",
+  repPayH: "The app asks for a paid unlock to use it",
+  repHeavy: "Too heavy",
+  repHeavyH: "The app is heavy, slow, drains battery or storage",
+  repCrash: "Won't open / crashes soon",
+  repCrashH: "The app crashes right after opening",
+  repLocked: "Locked (2 reports)",
+  repCount: "{n} report(s)",
+  lockedHint: "This app is locked after 2 reports. The owner needs to fix it and tap Reload.",
+  repOwnerTitle: "{n} people reported this app",
+  repLockedNote: "This app is locked after 2 reports. Tap “Fixed” after fixing it to reopen it.",
+  uninstallBtn: "Uninstall app",
+  uninstallAsk: "Uninstall \"{name}\" from your phone?",
+  uninstallOpen: "Opened the uninstall screen. Tap Uninstall to confirm.",
+  uninstallPlay: "Couldn't uninstall directly — opened Google Play, tap Uninstall there.",
+  nLocked: "App locked after reports · {name}",
+  nLockedSub: "2 people reported it. Tap Fixed after fixing to reopen it."
 });
