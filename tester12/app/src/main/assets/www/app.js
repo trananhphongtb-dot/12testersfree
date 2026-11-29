@@ -87,14 +87,21 @@
   function openUrl(u) { if (A) A.openUrl(u); else window.open(u, "_blank"); }
   // Gỡ app khỏi máy: qua cầu Android (hộp thoại gỡ của hệ thống); nếu không có
   // cầu thì mở trang Google Play để người dùng tự bấm Gỡ ở đó.
+  // Kiểm tra đã cài chưa TRƯỚC: app chưa cài thì hệ thống không có gì để gỡ,
+  // hộp thoại gỡ không hiện (trong khi toast cũ vẫn báo "đã mở") — trường hợp
+  // này báo rõ là chưa cài và không gọi gỡ. Cầu isInstalled đã có sẵn trong
+  // MainActivity (installState cũng dùng nó), không cần sửa Java vòng này.
   function uninstallApp(pkg) {
+    if (!pkg) return "missing";
+    if (A && A.isInstalled) { try { if (!A.isInstalled(pkg)) return "missing"; } catch (e) {} }
     if (A && A.uninstallApp) { try { A.uninstallApp(pkg); return "native"; } catch (e) {} }
     openUrl(A ? "market://details?id=" + pkg : playUrl(pkg));
     return "play";
   }
   async function uninstallTap(a) {
     if (!(await ask(t("uninstallAsk", { name: a.name }), t("uninstallBtn"), true))) return;
-    toast(t(uninstallApp(a.pkg) === "native" ? "uninstallOpen" : "uninstallPlay"));
+    const r = uninstallApp(a.pkg);
+    toast(t(r === "native" ? "uninstallOpen" : r === "missing" ? "uninstallNotInstalled" : "uninstallPlay"));
   }
   const optinUrl = pkg => "https://play.google.com/apps/testing/" + pkg;
   const playUrl = pkg => "https://play.google.com/store/apps/details?id=" + pkg;
@@ -779,7 +786,9 @@
   }
   function listFor(sub) {
     if (sub === "err") return (S.apps || []).filter(a => (a.errored || a.locked) && !a.done);
-    if (sub === "done") return (S.apps || []).filter(a => jOf(a)).sort((x, y) => {
+    // Đã test = chỉ app user vừa test HÔM NAY (lastDay === hôm nay), không còn
+    // tính app từng tham gia từ hôm trước.
+    if (sub === "done") return (S.apps || []).filter(a => doneTodayJ(jOf(a))).sort((x, y) => {
       const lx = String((jOf(x) || {}).lastDay || ""), ly = String((jOf(y) || {}).lastDay || "");
       if (lx !== ly) return ly < lx ? -1 : 1;
       return (ms(y.createdAt) || 0) - (ms(x.createdAt) || 0);
@@ -788,7 +797,9 @@
       if (a.done) return isOwn(a);
       return !stale(a) && (a.paused || isExpired(a));
     });
-    return availApps().sort(cmpApps);
+    // Chưa test = app test được mà user chưa test hôm nay, kể cả app mới chưa
+    // test bao giờ (app đã test hôm nay đã chuyển sang tab Đã test).
+    return availApps().filter(a => !doneTodayJ(jOf(a))).sort(cmpApps);
   }
 
   async function renderTest(m) {
@@ -824,8 +835,8 @@
     if (kind === "stop") bd.push(`<span class="b er">⛔ ${esc(stopReason(a))}</span>`);
     const go = own ? `<span class="go">${esc(t("openBtnOwn"))}</span>` : a.paused ? `<span class="go dn">⏸</span>`
       : td ? (us.has ? `<span class="go">⤓ +${ST.upd}⭐</span>` : `<span class="go dn">✓</span>`) : `<span class="go">+${ST.test}⭐</span>`;
-    // Nút gỡ chỉ hiện ở các app đã xong / đã dừng / app lỗi, không hiện ở app đang test.
-    const un = (kind === "done" || kind === "err" || kind === "stop")
+    // Nút gỡ chỉ hiện ở app lỗi / app đã dừng, không hiện ở app chỉ mới test xong.
+    const un = (kind === "err" || kind === "stop")
       ? `<button class="go uninstall" data-uninstall="${esc(a.id)}">🗑 ${esc(t("uninstallBtn"))}</button>` : "";
     return `<div class="lrow ${own ? "own" : ""}" data-app="${esc(a.id)}">${iconHtml(a, "s")}
       <div class="g"><div class="nm ell">${esc(a.name)}<small>${esc(shortName(a.ownerName))}</small></div>
@@ -871,8 +882,8 @@
       ${missionCard()}
       <div class="stabs"><button data-s="act" class="${sub === "act" ? "on" : ""}">${esc(t("tabActive"))} ${nA}</button>
         <button data-s="done" class="${sub === "done" ? "on" : ""}">${esc(t("tabDone"))} ${nD}</button>
-        <button data-s="err" class="${sub === "err" ? "on" : ""}">${esc(t("tabError"))} ${nE}</button>
-        <button data-s="stop" class="${sub === "stop" ? "on" : ""}">${esc(t("tabStopped"))} ${nS}</button></div>
+        <button data-s="stop" class="${sub === "stop" ? "on" : ""}">${esc(t("tabStopped"))} ${nS}</button>
+        <button data-s="err" class="${sub === "err" ? "on" : ""}">${esc(t("tabError"))} ${nE}</button></div>
       <div id="tlist"></div>`;
     bindMission(m);
     $$("[data-s]", m).forEach(b => b.onclick = () => { S.sub = b.dataset.s; S.shown = PAGE; paintTest(m); });
@@ -1055,6 +1066,7 @@
   // sau khi test xong: cộng sao + gợi ý app tiếp theo
   function afterTest(a, stars, bonus, completed) {
     closeAll(); curTest = null;
+    S.sub = "done"; // app vừa test xong chuyển sang tab Đã test ngay
     const m = $("#main"); if (m && S.tab === "test") paintTest(m);
     const n = missionN(), tt = missionT(), nxt = nextApp(a.id);
     sheet(`<div style="text-align:center">
@@ -1216,11 +1228,9 @@
     html += act.map(mineCard).join("");
     if (!act.length && !fin.length) html += `<div class="empty"><div class="big">📦</div><p>${esc(t("noMine"))}</p></div>`;
     if (fin.length) html += `<div class="lbl">${esc(t("finishedApps"))}</div>` + fin.map(a => `<div class="lrow">${iconHtml(a, "s")}<div class="g"><div class="nm ell">${esc(a.name)}</div><div class="mt"><span>🏁 ${esc(t("bDone"))}</span></div></div>
-      <button class="go uninstall" data-uninstall="${esc(a.id)}">🗑 ${esc(t("uninstallBtn"))}</button>
       <button class="go" data-reopen="${esc(a.id)}">↺ ${esc(t("reopen"))}</button></div>`).join("");
     m.innerHTML = html;
     $("#madd", m).onclick = startAdd;
-    $$("[data-uninstall]", m).forEach(b => b.onclick = () => { const a = S.mine.find(x => x.id === b.dataset.uninstall); if (a) uninstallTap(a); });
     $$("[data-reopen]", m).forEach(b => b.onclick = async () => {
       try { await appRef(b.dataset.reopen).update({ done: false, active: true }); S.apps = null; S.mine = null; renderTab(); } catch (e) { toast(failMsg(e)); }
     });
