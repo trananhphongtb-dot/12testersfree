@@ -563,11 +563,11 @@ Object.assign(I18N.en, {
 });
 Object.assign(I18N.vi, {
   devNameL: "Tên tác giả (đúng như trên Play Console)", devNamePh: "VD: Phong Studio", devNameHint: "Tên nhà phát triển hiển thị trên Google Play của app này.",
-  errDevName: "Nhập tên tác giả của app", nInstalled: "{n} đã cài"
+  errDevName: "Nhập tên tác giả của app", nInstalled: "{n} đã cài", nTested: "{n} đã test"
 });
 Object.assign(I18N.en, {
   devNameL: "Author name (as shown on Play Console)", devNamePh: "e.g. Phong Studio", devNameHint: "The developer name shown on this app's Google Play page.",
-  errDevName: "Enter the app's author name", nInstalled: "{n} installed"
+  errDevName: "Enter the app's author name", nInstalled: "{n} installed", nTested: "{n} tested"
 });
 Object.assign(I18N.vi, { gateTitle: "Vào nhóm Google để test", gateNote: "Google Play chỉ cho cài bản test khi bạn đã ở trong nhóm Google của chúng tôi. Chỉ cần làm một lần." });
 Object.assign(I18N.en, { gateTitle: "Join the Google group to test", gateNote: "Google Play only lets you install test builds if you are in our Google group. You only need to do this once. (Reviewers: this step needs a real Google Groups account.)" });
@@ -632,9 +632,11 @@ Object.assign(I18N.vi, {
   repChat: "Nhắn tin",
   repLockedNote: "App đã bị khóa vì có 2 người báo cáo. Sửa xong thì bấm “Đã sửa xong” để mở lại.",
   uninstallBtn: "Gỡ ứng dụng",
+  removedLbl: "Đã gỡ",
+  openAppBtn: "Mở",
   uninstallAsk: "Gỡ \"{name}\" khỏi máy?",
   uninstallOpen: "Đã mở màn hình gỡ cài đặt. Bấm Gỡ để xác nhận.",
-  uninstallNotInstalled: "App này chưa được cài trên máy nên không có gì để gỡ.",
+  uninstallOpenPlay: "App chưa cài trên máy — đã mở CH Play, bạn bấm Gỡ ở đó nhé.",
   uninstallPlay: "Không gỡ trực tiếp được — đã mở Google Play, bạn bấm Gỡ ở đó nhé.",
   nLocked: "App bị khóa vì bị báo cáo · {name}",
   nLockedSub: "Có 2 người báo cáo. Sửa xong bấm Đã sửa xong để mở lại."
@@ -660,9 +662,11 @@ Object.assign(I18N.en, {
   repChat: "Message",
   repLockedNote: "This app is locked after 2 reports. Tap “Fixed” after fixing it to reopen it.",
   uninstallBtn: "Uninstall app",
+  removedLbl: "Removed",
+  openAppBtn: "Open",
   uninstallAsk: "Uninstall \"{name}\" from your phone?",
   uninstallOpen: "Opened the uninstall screen. Tap Uninstall to confirm.",
-  uninstallNotInstalled: "This app isn't installed on your phone, so there's nothing to uninstall.",
+  uninstallOpenPlay: "This app isn't installed — opened Google Play, tap Uninstall there.",
   uninstallPlay: "Couldn't uninstall directly — opened Google Play, tap Uninstall there.",
   nLocked: "App locked after reports · {name}",
   nLockedSub: "2 people reported it. Tap Fixed after fixing to reopen it."
