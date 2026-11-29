@@ -1,5 +1,5 @@
 rules_version = '2';
-// Quy tắc bảo mật cho 12 Testers Free (bản 3.5).
+// Quy tắc bảo mật cho 12 Testers Free (bản 3.6).
 // Dán toàn bộ vào Firebase Console > Firestore Database > Rules > Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -58,9 +58,12 @@ service cloud.firestore {
         // chủ app: sửa thông tin, ẩn/hiện, đồng bộ tên + số sao (không tự sửa số người test)
         (isOwner()
           && changed().hasOnly(['name', 'instr', 'icon', 'target', 'active', 'ownerName', 'ownerStars', 'issues', 'swapCount',
-                             'paused', 'pausedAt', 'ownerSeen', 'ver', 'upAt', 'done', 'testedAt', 'extCount', 'errored'])
+                             'paused', 'pausedAt', 'ownerSeen', 'ver', 'upAt', 'done', 'testedAt', 'extCount', 'errored',
+                             'appReports', 'locked'])
           && (!('extCount' in changed()) || request.resource.data.extCount == resource.data.get('extCount', 0) + 1)
           && (!('errored' in changed()) || request.resource.data.errored == false)
+          && (!('appReports' in changed()) || request.resource.data.appReports.size() == 0)
+          && (!('locked' in changed()) || request.resource.data.locked == false)
           && validApp(request.resource.data)
           && (!('issues' in changed()) || request.resource.data.issues.size() == 0)
           && (!('swapCount' in changed()) || request.resource.data.swapCount == resource.data.get('swapCount', 0) + 1)
@@ -90,6 +93,15 @@ service cloud.firestore {
                 && request.resource.data.ver > resource.data.get('ver', 0)
                 && request.resource.data.ver == resource.data.get('verPend', {}).get('v', -1)
                 && resource.data.get('verPend', {}).get('by', '') != me())))
+        ||
+        // người test báo cáo app (3 lý do mới: trả phí / quá nặng / văng sớm):
+        // chỉ được ghi/sửa dòng của chính mình trong appReports; đủ 2 người
+        // khác nhau thì app bị khóa (locked phải bằng đúng appReports.size() >= 2)
+        (signedIn() && resource.data.ownerUid != me()
+          && changed().hasOnly(['appReports', 'locked'])
+          && request.resource.data.appReports.diff(resource.data.get('appReports', {})).affectedKeys().hasOnly([me()])
+          && request.resource.data.appReports[me()].r in ['repPay', 'repHeavy', 'repCrash']
+          && (!('locked' in changed()) || request.resource.data.locked == (request.resource.data.appReports.size() >= 2)))
         ||
         // người test báo "không cài được" (chỉ sửa dòng của chính mình)
         (signedIn() && resource.data.ownerUid != me()
@@ -192,7 +204,7 @@ service cloud.firestore {
 
     // ---------- cấu hình chung: bản mới nhất để báo cập nhật khi mở app ----------
     // Phong tạo/sửa document config/app trên Firestore:
-    // { latestVersionCode: 13, latestVersionName: "3.5.0",
+    // { latestVersionCode: 14, latestVersionName: "3.6.0",
     //   updateUrl: "https://play.google.com/store/apps/details?id=vn.tester12.free" }
     match /config/{doc} {
       allow read: if signedIn();
