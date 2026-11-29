@@ -179,6 +179,7 @@
     return { installed: inst, fromPlay: inst && src === "com.android.vending" };
   }
   const hm = ts => { const d = new Date(ts); return pad(d.getHours()) + ":" + pad(d.getMinutes()); };
+  const dhm = ts => { const d = new Date(ts); return pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + " " + hm(ts); };
 
   // ================================================================ overlays
   const stack = [];
@@ -1118,7 +1119,7 @@
           b2.set(mr, { from: S.user.uid, text: msgText.slice(0, 1000), at: FV.serverTimestamp() });
           b2.update(chatRef(id), { lastMsg: msgText.slice(0, 200), updatedAt: FV.serverTimestamp(), lastFrom: S.user.uid });
           await b2.commit();
-          const reps = Object.assign({}, a.appReports, { [S.user.uid]: { r, at: Date.now() } });
+          const reps = Object.assign({}, a.appReports, { [S.user.uid]: { r, at: Date.now(), name: shortName(S.me.name) } });
           const locked = Object.keys(reps).length >= 2;
           await appRef(a.id).update({ appReports: reps, locked });
           a.appReports = reps; a.locked = locked;
@@ -1158,13 +1159,25 @@
         <button class="btn green small" data-iss="fixed" data-id="${esc(a.id)}">✓ ${esc(t("issFixed"))}</button>
         <button class="btn bl small" data-iss="reload" data-id="${esc(a.id)}">↻ ${esc(t("reloadApp"))}</button></div></div>`;
   }
+  // Tên người báo: ưu tiên tên lưu kèm lúc báo cáo (bản 3.6.4); báo cáo cũ
+  // không có tên thì tra trong danh sách người test của app.
+  function repNameOf(a, uid, x) {
+    if (x && x.name) return x.name;
+    const ts = (S.mineT && S.mineT[a.id]) || [];
+    const f = ts.find(y => y.uid === uid);
+    return (f && f.name) || t("repAnon");
+  }
+  // Báo cáo hiện dạng tin nhắn: mỗi báo cáo một thẻ có tên người báo, lý do,
+  // thời gian, và nút mở chat với người đó (bản 3.6.4, thay khung chỉ đếm số).
   function repBoxHtml(a) {
-    const reps = Object.values(a.appReports || {}).filter(x => x && x.r);
+    const reps = Object.entries(a.appReports || {}).filter(([, x]) => x && x.r)
+      .sort(([, x], [, y]) => (ms(x.at) || 0) - (ms(y.at) || 0));
     if (!reps.length) return "";
-    const by = {}; reps.forEach(x => by[x.r] = (by[x.r] || 0) + 1);
     return `<div class="issbox" data-stop>
       <b>⚠ ${esc(t("repOwnerTitle", { n: reps.length }))}</b>
-      ${REP_REASONS.filter(r => by[r]).map(r => `<div class="issrow"><span class="tag r">${by[r]}</span><div><b>${esc(t(r))}</b><small>${esc(t(r + "H"))}</small></div></div>`).join("")}
+      ${reps.map(([uid, x]) => `<div class="repmsg"><div class="rh"><b>${esc(repNameOf(a, uid, x))}</b><small>${x.at ? esc(dhm(ms(x.at))) : ""}</small></div>
+        <div>${esc(t(x.r))} <small>· ${esc(t(x.r + "H"))}</small></div>
+        <button class="btn ghost small" data-repchat="${esc(a.id)}" data-uid="${esc(uid)}" data-nm="${esc(repNameOf(a, uid, x))}">💬 ${esc(t("repChat"))}</button></div>`).join("")}
       ${a.locked ? `<div class="issme" style="margin-top:8px">🔒 ${esc(t("repLockedNote"))}</div>` : ""}
       <div class="btns"><button class="btn green small" data-iss="fixed" data-id="${esc(a.id)}">✓ ${esc(t("issFixed"))}</button>
         <button class="btn bl small" data-iss="reload" data-id="${esc(a.id)}">↻ ${esc(t("reloadApp"))}</button></div></div>`;
@@ -1222,6 +1235,12 @@
         markMineSeen(b.dataset.id); // đã xử lý xong báo cáo -> không còn tính là mới
         toast(t("issCleared")); paintMine(m); refreshMineBadge();
       } catch (e) { busy(b, false); toast(failMsg(e)); }
+    });
+    $$("[data-repchat]", m).forEach(b => b.onclick = ev => {
+      ev.stopPropagation();
+      const a = S.mine.find(x => x.id === b.dataset.repchat);
+      const uid = b.dataset.uid; if (!a || !uid) return;
+      openChatWithReporter(a, uid, b.dataset.nm || "");
     });
     $$("[data-mine]", m).forEach(el => el.addEventListener("click", e => {
       if (e.target.closest("[data-stop]")) return;
@@ -1422,20 +1441,24 @@
   const GV_KEY = () => "grpVerified_" + S.user.uid;
   const setupDone = () => !(S.me && S.me.setup === false) || LS.get("setup_" + S.user.uid, false) || LS.get(GV_KEY(), false);
 
-  // Nút tự xác nhận đã làm xong một bước cài đặt (không còn gửi ảnh để kiểm tra)
-  const cfmBtn = (id, done) => `<button class="btn ${done ? "" : "ghost"} block" id="${id}" style="margin-top:10px" ${done ? "disabled" : ""}>${done ? "✓ " + esc(t("iDidItDone")) : esc(t("iDidIt"))}</button>`;
+  // Dấu trạng thái từng bước: ✗ đỏ khi chưa xong, ✓ xanh khi xong.
+  const stk = (d, id) => `<span class="stk ${d ? "ok" : "no"}"${id ? ` id="${id}"` : ""}>${d ? "✓" : "✗"}</span>`;
+  // Nút tự xác nhận đã làm xong một bước cài đặt (không còn gửi ảnh để kiểm tra).
+  // Bước chưa xong và đã xong đều hiện rõ như nhau (không ghost, không disabled
+  // mờ) — chỉ khác dấu ✗/✓ và nút xanh khi xong.
+  const cfmBtn = (id, done) => `<button class="btn ${done ? "green" : ""} block" id="${id}" style="margin-top:10px">${done ? "✓ " + esc(t("iDidItDone")) : esc(t("iDidIt"))}</button>`;
   // ================================================================ cổng vào nhóm Google (chỉ hỏi khi lần đầu Test / đăng app)
   function groupGate(then) {
     let done = false;
-    page(t("gateTitle"), `<div class="card sucard" id="gg">
-        <div class="sub" style="margin:0 0 10px">${esc(t("gateNote"))}</div>
-        <div class="title" style="font-size:16px">${esc(t("ob1Title"))}</div>
+    page(t("gateTitle"), `<div class="card sucard" id="gg">${stk(false, "gstk")}
+        <div class="sub" style="margin:0 0 10px;padding-right:34px">${esc(t("gateNote"))}</div>
+        <div class="title" style="font-size:16px;padding-right:34px">${esc(t("ob1Title"))}</div>
         <div class="sub">${esc(t("ob1Body", { email: S.me.testerEmail || S.user.email || "" }))}</div>
         <button class="btn block" id="gjoin" style="margin:12px 0 8px">${esc(t("ob1Btn"))}</button>
         ${cfmBtn("gcfm", false)}</div>
       <button class="btn block" id="gdone" style="padding:16px;font-size:16px">${esc(t("setupDone"))}</button>`, pg => {
       $("#gjoin", pg).onclick = () => openUrl(CG.link);
-      $("#gcfm", pg).onclick = () => { done = true; const b = $("#gcfm", pg); b.innerHTML = "✓ " + esc(t("iDidItDone")); b.disabled = true; b.classList.remove("ghost"); };
+      $("#gcfm", pg).onclick = () => { done = true; const b = $("#gcfm", pg); b.innerHTML = "✓ " + esc(t("iDidItDone")); b.classList.add("green"); const s = $("#gstk", pg); if (s) { s.className = "stk ok"; s.textContent = "✓"; } };
       $("#gdone", pg).onclick = async ev => {
         if (!done) { toast(t("setupHint")); const e = $("#gg", pg); e.classList.remove("flash"); void e.offsetWidth; e.classList.add("flash"); return; }
         busy(ev.target, true);
@@ -1450,7 +1473,6 @@
   let SU = null;
   function renderSetup() {
     if (!SU) SU = { g: false, c: false };
-    const stk = d => `<span class="stk ${d ? "ok" : "no"}">${d ? "✓" : "✗"}</span>`;
     const paint = () => {
       root.innerHTML = `<div class="auth" style="justify-content:flex-start;padding-top:calc(18px + var(--sb))">
         <div class="lwrap" dir="ltr">
@@ -1520,8 +1542,8 @@
             <button class="btn" id="pguide">${IC.help} ${esc(t("guideBtn"))}</button></div>
         </div>
         ${cfmBtn("pconfirm", false)}
-        <div class="toggle" id="ptoggle"><div class="sw"></div>
-          <div><b>🌍 ${esc(t("countryConfirm"))}</b><small>${esc(t("countryConfirmBody"))}</small></div></div>
+        <div class="toggle" id="pcountry"><div class="sw"></div>
+          <div><b>🌍 ${esc(t("countryConfirm"))}</b><small>${esc(t("countryConfirmBody"))}</small></div><span class="stk no" id="pcountry-stk">✗</span></div>
       </div>` : ""}
       <div class="card">
         <div class="title" style="font-size:17px">${esc(t("appDetails"))}</div>
@@ -1551,8 +1573,8 @@
         const tg = $("#ptogg", pg); tg.onclick = () => { $("#pmore", pg).classList.toggle("hidden"); tg.textContent = ($("#pmore", pg).classList.contains("hidden") ? "▾ " : "▴ ") + t("guideToggle"); };
         $("#pconsole", pg).onclick = () => openUrl(CONSOLE_URL);
         $("#pguide", pg).onclick = () => slideGuide();
-        $("#pconfirm", pg).onclick = () => { conDone = true; const b = $("#pconfirm", pg); b.innerHTML = "✓ " + esc(t("iDidItDone")); b.disabled = true; b.classList.remove("ghost"); };
-        $("#ptoggle", pg).onclick = () => { countries = !countries; $("#ptoggle", pg).classList.toggle("on", countries); };
+        $("#pconfirm", pg).onclick = () => { conDone = true; const b = $("#pconfirm", pg); b.innerHTML = "✓ " + esc(t("iDidItDone")); b.classList.add("green"); };
+        $("#pcountry", pg).onclick = () => { countries = !countries; const t2 = $("#pcountry", pg); t2.classList.toggle("on", countries); const s = $("#pcountry-stk", pg); if (s) { s.className = "stk " + (countries ? "ok" : "no"); s.textContent = countries ? "✓" : "✗"; } };
       }
       $("#picon", pg).onclick = async () => {
         const d = await pickImage({ square: 160, limit: 60000 });
@@ -1576,7 +1598,7 @@
         const name = nm.value.trim(), pkg = isNew ? pkgFrom(lk.value) : a.pkg, instr = ins.value.trim();
         const target = Math.max(12, Math.min(100, parseInt($("#ptarget", pg).value, 10) || 12));
         if (isNew) {
-          const bad = !conDone ? ["errConStep", "#pconfirm"] : !countries ? ["errCountry", "#ptoggle"] : null;
+          const bad = !conDone ? ["errConStep", "#pconfirm"] : !countries ? ["errCountry", "#pcountry"] : null;
           if (bad) { err.textContent = t(bad[0]); $(bad[1], pg).scrollIntoView({ behavior: "smooth", block: "center" }); return; }
         }
         if (!icon) { err.textContent = t("errIcon"); return; }
@@ -1850,12 +1872,26 @@
     const id = await ensureChat(a);
     if (id) openChatPage(id, a, a.ownerName || "");
   }
+  async function openChatWithReporter(a, uid, name) {
+    // Chủ app mở chat với người đã báo cáo app này. Chat đã được tạo lúc
+    // người đó báo cáo; tạo lại nếu thiếu để không rơi vào trang trống.
+    const id = chatIdFor(a, uid);
+    try {
+      const snap = await chatRef(id).get();
+      if (!snap.exists) await chatRef(id).set({ appId: a.id, appName: a.name, ownerUid: S.user.uid, ownerName: S.me.name || "",
+        participants: [S.user.uid, uid], names: { [S.user.uid]: S.me.name, [uid]: name || "" },
+        lastMsg: "", updatedAt: FV.serverTimestamp() });
+    } catch (e) { toast(failMsg(e)); return; }
+    openChatPage(id, a, name || t("repAnon"));
+  }
   function openChatPage(chatId, a, whoName) {
     // mở cuộc chat = đã đọc tới thời điểm này -> tắt dấu đỏ của chat này
     markChatRead(chatId);
     const pg = page(whoName || t("chatTitle"), `<div class="chatwrap"><div class="chatlog" id="clog"><div class="spinner"></div></div>
       <div class="chatbox"><input id="cmsg" maxlength="1000" placeholder="${esc(t("chatPh"))}"><button class="btn bl" id="csend">${esc(t("chatSend"))}</button></div></div>`);
     pg.classList.add("chatpg");
+    // hiện tên app ngay dưới tên người chat để chủ app biết tin này về app nào
+    if (a && a.name) { const h2 = $("h2", pg); if (h2) h2.innerHTML = esc(whoName || t("chatTitle")) + `<small class="chatsub">${esc(a.name)}</small>`; }
     const log = $("#clog", pg);
     const unsub = db.collection("chats").doc(chatId).collection("messages").orderBy("at").limit(100).onSnapshot(snap => {
       if (!pg.isConnected) { unsub(); return; }
