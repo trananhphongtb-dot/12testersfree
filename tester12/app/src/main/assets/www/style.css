@@ -18,7 +18,8 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; min-height: 100%; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--ink);
-  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overscroll-behavior: none; /* tắt hiệu ứng kéo giãn khi cuộn quá mép (Android 12+): nó kéo cả thanh tab dưới đi theo, trông như tab không cố định / bị méo */ }
 button, input, textarea, select { font: inherit; color: inherit; }
 a { color: var(--blue); }
 .hidden { display: none !important; }
@@ -49,6 +50,10 @@ main { padding: 18px 16px 110px; max-width: 640px; margin: 0 auto; }
 nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6;
   background: #0d0d0d; border: 0; border-top: 1px solid var(--line); border-radius: 0;
   display: flex; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
+/* Bàn phím đang mở: ẩn hẳn thanh tab (với adjustResize, viewport co lại sẽ đẩy
+   thanh fixed lên trên bàn phím — trông như tab nhảy lên / bị méo). JS thêm class
+   "kbd" vào <html> khi một ô nhập được focus, gỡ ra khi mất focus. */
+html.kbd nav.tabs { display: none; }
 nav.tabs button { flex: 1; border: 0; background: none; padding: 7px 2px; color: var(--muted); border-radius: 20px;
   display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11.5px; position: relative; }
 nav.tabs button svg { width: 23px; height: 23px; }
@@ -188,7 +193,7 @@ textarea { min-height: 96px; resize: vertical; }
 .badge { white-space: nowrap; background: var(--amber); color: #2A1700; font-weight: 800; font-size: 12px; border-radius: 999px; padding: 2px 8px; }
 
 /* ---------- add app page ---------- */
-.page { position: fixed; inset: 0; z-index: 15; background: var(--bg); overflow: auto; }
+.page { position: fixed; inset: 0; z-index: 15; background: var(--bg); overflow: auto; overscroll-behavior: contain; }
 .page .bar-top { position: sticky; top: 0; z-index: 2; background: var(--bg); display: flex; align-items: center; gap: 10px;
   padding: calc(14px + var(--sb)) 12px 14px; border-bottom: 1px solid var(--line); }
 .page .bar-top h2 { margin: 0; font-size: 20px; }
@@ -235,7 +240,7 @@ textarea { min-height: 96px; resize: vertical; }
 
 /* ---------- sheets ---------- */
 .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
-.sheet { background: var(--card); width: 100%; max-width: 640px; max-height: 92vh; overflow: auto; border: 1px solid var(--line); border-bottom: 0;
+.sheet { background: var(--card); width: 100%; max-width: 640px; max-height: 92vh; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-bottom: 0;
   border-radius: 22px 22px 0 0; padding: 8px 16px calc(26px + env(safe-area-inset-bottom)); animation: up .18s ease-out; }
 .sheet .grab { width: 42px; height: 5px; background: var(--line); border-radius: 9px; margin: 4px auto 12px; }
 .sheet h2 { margin: 2px 0 10px; font-size: 20px; }
@@ -306,17 +311,6 @@ textarea { min-height: 96px; resize: vertical; }
 .stepbox .btns { margin-top: 10px; }
 .issme { margin-top: 10px; font-size: 13px; color: #FCA5A5; background: rgba(239,68,68,.10); border-radius: 10px; padding: 8px 10px; }
 textarea.dnote { margin-top: 8px; min-height: 0; resize: none; }
-.vshot { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 10px 12px; border-radius: 14px; border: 1.5px dashed var(--line); background: var(--card2); cursor: pointer; }
-.vshot b { display: block; font-size: 14px; }
-.vshot small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
-.vshot .thumbw { margin-left: 0; }
-.vshot .vcam { width: 44px; height: 44px; border-radius: 10px; background: var(--blue-soft); color: var(--blue); display: grid; place-items: center; flex: none; }
-.vshot .vcam svg { width: 22px; height: 22px; }
-.vshot .vst { font-weight: 900; font-size: 18px; flex: none; }
-.vshot.ok { border-style: solid; border-color: rgba(34,197,94,.5); background: var(--green-soft); } .vshot.ok small, .vshot.ok .vst { color: #86EFAC; }
-.vshot.mid { border-style: solid; border-color: rgba(245,158,11,.5); background: var(--amber-soft); } .vshot.mid small, .vshot.mid .vst { color: #FCD34D; }
-.vshot.bad { border-style: solid; border-color: rgba(239,68,68,.55); background: rgba(239,68,68,.10); } .vshot.bad small, .vshot.bad .vst { color: #FCA5A5; }
-.mini-spin { display: inline-block; width: 18px; height: 18px; border: 2.5px solid var(--line); border-top-color: var(--blue); border-radius: 50%; animation: spin 0.8s linear infinite; }
 .pre #ptoggle { margin-top: 12px; }
 .issbox { margin-top: 12px; border: 1px solid rgba(239,68,68,.45); background: rgba(239,68,68,.08); border-radius: 14px; padding: 12px; cursor: default; }
 .issbox > b { color: #FCA5A5; }
@@ -333,9 +327,6 @@ textarea.dnote { margin-top: 8px; min-height: 0; resize: none; }
 .addth { width: 36px; height: 36px; border-radius: 7px; border: 1.5px dashed var(--line); display: grid; place-items: center; color: var(--muted); font-weight: 800; font-size: 18px; }
 .pimgs { display: flex; gap: 8px; }
 .pimgs img { width: 72px; height: 120px; object-fit: cover; border-radius: 10px; background: #000; cursor: zoom-in; }
-.vmini { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 6px 10px; border-radius: 12px; background: var(--green-soft); border: 1px solid rgba(34,197,94,.45); color: #86EFAC; font-weight: 700; font-size: 13.5px; }
-.vmini img { width: 26px; height: 26px; border-radius: 6px; object-fit: cover; }
-.vmini .thx { position: static; width: 22px; height: 22px; font-size: 11px; }
 .langpick h1 { margin-top: 6px; }
 .lsel { display: flex; align-items: center; gap: 10px; width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; color: var(--ink); font: inherit; font-size: 17px; }
 .lsel.open { border-color: var(--blue); }
