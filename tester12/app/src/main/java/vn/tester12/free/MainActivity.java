@@ -12,7 +12,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
-import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -86,33 +85,27 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        // Vẽ tràn viền: WebView tràn cả dưới thanh trạng thái và thanh điều hướng,
+        // nền đen tràn hết màn hình. CSS tự chừa safe-area (env(safe-area-inset-*))
+        // nên các nút bấm vẫn nằm dưới thanh trạng thái như cũ.
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.parseColor("#0F766E"));
+        root.setBackgroundColor(Color.parseColor("#000000"));
         web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#F4F7F6"));
+        web.setBackgroundColor(Color.parseColor("#000000"));
         root.addView(web, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
-
-        // Android 15+ luôn vẽ tràn viền: chừa chỗ cho thanh trạng thái và thanh điều hướng.
-        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-            @Override
-            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                int l, t, r, b;
-                if (Build.VERSION.SDK_INT >= 30) {
-                    android.graphics.Insets in = insets.getInsets(
-                            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                    l = in.left; t = in.top; r = in.right; b = in.bottom;
-                } else {
-                    l = insets.getSystemWindowInsetLeft();
-                    t = insets.getSystemWindowInsetTop();
-                    r = insets.getSystemWindowInsetRight();
-                    b = insets.getSystemWindowInsetBottom();
-                }
-                v.setPadding(l, t, r, b);
-                return insets;
-            }
-        });
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -452,6 +445,19 @@ public class MainActivity extends Activity {
                     startActivity(i);
                 } else {
                     openExternal("https://play.google.com/store/apps/details?id=" + packageName);
+                }
+            });
+        }
+
+        /** Gỡ cài đặt 1 app: mở hộp thoại gỡ của hệ thống (người dùng bấm xác nhận). */
+        @JavascriptInterface
+        public void uninstallApp(final String packageName) {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + packageName));
+                try {
+                    startActivity(i);
+                } catch (ActivityNotFoundException e) {
+                    openExternal("market://details?id=" + packageName);
                 }
             });
         }
