@@ -11,13 +11,8 @@ android {
         applicationId 'vn.tester12.free'
         minSdk 26
         targetSdk 36
-        versionCode 16
-        versionName '3.6.2'
-        // Chỉ giữ chip ARM dùng trên máy thật; bỏ x86/x86_64 (chỉ dùng cho máy ảo)
-        // để APK nhẹ đi ~23 MB (thư viện ML Kit đóng gói .so cho từng loại chip).
-        ndk {
-            abiFilters 'arm64-v8a', 'armeabi-v7a'
-        }
+        versionCode 17
+        versionName '3.6.3'
         manifestPlaceholders = [appLabel: '@string/app_name']
     }
 
@@ -73,6 +68,4 @@ dependencies {
     implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
     // Kiểm tra ngầm để báo app mới / người test mới
     implementation 'androidx.work:work-runtime:2.9.1'
-    // Đọc chữ trong ảnh chụp màn hình (chạy trên máy, không cần mạng)
-    implementation 'com.google.mlkit:text-recognition:16.0.1'
 }
