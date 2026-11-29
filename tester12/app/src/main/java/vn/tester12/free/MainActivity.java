@@ -145,6 +145,17 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                // Đưa chiều cao status bar thật vào CSS (--sb) để nội dung nằm
+                // dưới thanh trạng thái; env(safe-area-inset-top) trên WebView
+                // của máy có thể trả 0. Nền đen của WebView vẫn tràn mép.
+                int sb = statusBarDp();
+                if (sb > 0) view.evaluateJavascript(
+                        "document.documentElement.style.setProperty('--sb','" + sb + "px')", null);
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
                 if (LOCAL_HOST.equals(u.getHost())) return false;
@@ -202,6 +213,15 @@ public class MainActivity extends Activity {
         if (l.endsWith(".png")) return "image/png";
         if (l.endsWith(".json")) return "application/json";
         return "application/octet-stream";
+    }
+
+    /** Chiều cao thanh trạng thái (dp — bằng px CSS trong WebView). */
+    int statusBarDp() {
+        int px = 0;
+        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        if (id > 0) px = getResources().getDimensionPixelSize(id);
+        float density = getResources().getDisplayMetrics().density;
+        return density > 0 ? Math.round(px / density) : 0;
     }
 
     private void handleBack() {
@@ -593,6 +613,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String deviceLang() {
             return Locale.getDefault().getLanguage();
+        }
+
+        /** Chiều cao thanh trạng thái (dp) để JS đặt biến CSS --sb. */
+        @JavascriptInterface
+        public int statusBarHeight() {
+            return statusBarDp();
         }
     }
 }
