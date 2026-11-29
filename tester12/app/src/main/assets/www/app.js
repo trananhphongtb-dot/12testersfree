@@ -10,6 +10,19 @@
   const CG = window.COMMUNITY_GROUP;
   const root = $("#root"), layer = $("#layer");
 
+  // Chiều cao status bar thật (dp) do Android đưa qua cầu JS. WebView trên máy
+  // có thể trả env(safe-area-inset-top) = 0 nên không dựa vào env() nữa: nền
+  // (body/WebView đen) vẫn tràn mép, còn nội dung chừa đúng chiều cao này.
+  // Không có cầu (chạy web): giữ fallback --sb: 24px trong CSS.
+  function applyStatusBar() {
+    try {
+      if (A && A.statusBarHeight) {
+        const h = A.statusBarHeight();
+        if (h > 0) document.documentElement.style.setProperty("--sb", h + "px");
+      }
+    } catch (e) {}
+  }
+
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, c =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -183,7 +196,14 @@
     if (onMount) onMount(pg);
     return pg;
   }
-  function closeTop() { const ov = stack.pop(); if (ov) ov.remove(); }
+  function closeTop() {
+    const ov = stack.pop(); if (!ov) return;
+    const wasChat = ov.classList && ov.classList.contains("chatpg");
+    ov.remove();
+    // Đóng cuộc trò chuyện -> vẽ lại danh sách Chat ngay để dấu đỏ của người
+    // vừa đọc mất luôn tại chỗ, không chờ sang tab khác rồi quay lại.
+    if (wasChat && !stack.length && S.tab === "chat") renderTab();
+  }
   function closeAll() { while (stack.length) closeTop(); }
   function ask(message, okLabel, danger) {
     return new Promise(res => {
@@ -202,6 +222,7 @@
     return false;
   };
   window.onAndroidResume = function () {
+    applyStatusBar();
     if (backFromApp()) return;
     if (curTest && curTest.pg.isConnected) { curTest.paint(); return; }
     if (S.user && S.me && !stack.length && (S.tab === "test" || S.tab === "chat")) renderTab();
@@ -308,6 +329,7 @@
 
   // ================================================================ boot
   async function boot() {
+    applyStatusBar();
     await applyLang();
     if (typeof firebase === "undefined") {
       root.innerHTML = `<div class="empty"><div class="big">📶</div><p>${esc(t("errNet"))}</p>
@@ -511,6 +533,7 @@
   }
   function renderTab(opts) {
     const m = $("#main"); if (!m) return;
+    m.style.paddingBottom = ""; // reset phần đệm riêng của tab Hồ sơ (nếu có)
     if (S.tab === "test") return renderTest(m);
     if (S.tab === "chat") return renderChat(m);
     if (S.tab === "mine") return renderMine(m);
@@ -727,6 +750,7 @@
   function refreshDot() {
     const n = notifCount();
     $$(".bell").forEach(b => { let i = $("i", b); if (n) { if (!i) { i = document.createElement("i"); b.appendChild(i); } i.textContent = n; } else if (i) i.remove(); });
+    refreshMineBadge();
   }
   document.addEventListener("click", e => { if (e.target.closest("[data-bell]")) openNotif(); });
   window.addEventListener("scroll", () => {
@@ -1149,7 +1173,10 @@
     try { await Promise.all([loadMine(true), loadApps(), loadJoined()]); await loadMineTesters(); }
     catch (e) { console.error(e); return failBox(m, () => renderMine(m)); }
     if (S.tab !== "mine") return;
-    paintMine(m); refreshDot();
+    paintMine(m);
+    // Mở tab Mine = đã xem các app của mình -> badge trừ đi tương ứng.
+    (S.mine || []).forEach(a => markMineSeen(a.id));
+    refreshDot();
   }
   function startAdd() {
     if (!setupDone()) return groupGate(startAdd);
@@ -1187,13 +1214,15 @@
         await appRef(b.dataset.id).update({ issues: {}, errored: false, appReports: {}, locked: false });
         const a = S.mine.find(x => x.id === b.dataset.id); if (a) { a.issues = {}; a.errored = false; a.appReports = {}; a.locked = false; }
         const sa = (S.apps || []).find(x => x.id === b.dataset.id); if (sa) { sa.errored = false; sa.appReports = {}; sa.locked = false; }
-        toast(t("issCleared")); paintMine(m);
+        markMineSeen(b.dataset.id); // đã xử lý xong báo cáo -> không còn tính là mới
+        toast(t("issCleared")); paintMine(m); refreshMineBadge();
       } catch (e) { busy(b, false); toast(failMsg(e)); }
     });
     $$("[data-mine]", m).forEach(el => el.addEventListener("click", e => {
       if (e.target.closest("[data-stop]")) return;
       const id = el.dataset.mine;
       S.openMine = S.openMine === id ? null : id;
+      if (S.openMine) { markMineSeen(id); refreshMineBadge(); } // mở app đó xem -> trừ badge
       paintMine(m);
     }));
     if (S.openMine) {
@@ -1805,6 +1834,40 @@
       else if (i) i.remove();
     });
   }
+
+  // ================================================================ Badge tab Mine ("App của tôi")
+  // Số app của chủ sở hữu đang có việc mới cần xem: (i) báo cáo mới chưa xem,
+  // (ii) ảnh bằng chứng test mới đang chờ duyệt, (iii) sắp hết hạn (còn <= 2
+  // ngày) hoặc đã hết hạn chưa xử lý. Mỗi app tính 1, hiển thị tối đa 9+.
+  // "Đã xem" lưu theo từng app (snapshot số báo cáo / ảnh chờ duyệt / ngày còn
+  // lại): mở tab Mine hoặc mở app đó xem thì badge trừ đi tương ứng.
+  const mineSeenKey = id => "mineSeen_" + S.user.uid + "_" + id;
+  const mineSeen = id => LS.get(mineSeenKey(id), null);
+  function markMineSeen(id) {
+    const a = (S.mine || []).find(x => x.id === id); if (!a) return;
+    LS.set(mineSeenKey(id), { rep: repCount(a), pend: pendOf(a), dl: daysLeft(a), at: Date.now() });
+  }
+  function mineHasAlert(a) {
+    if (!a || a.done) return false;
+    const snap = mineSeen(a.id);
+    const rep = repCount(a), pend = pendOf(a), dl = daysLeft(a);
+    if (!snap) return rep > 0 || pend > 0 || dl <= 2;
+    if (rep > snap.rep) return true;   // báo cáo mới từ lúc xem
+    if (pend > snap.pend) return true; // ảnh chờ duyệt mới từ lúc xem
+    if (dl < 0) return true;           // đã hết hạn, chưa xử lý (gia hạn / công khai)
+    if (dl <= 2 && (snap.dl == null || snap.dl > 2)) return true; // mới rơi vào sắp hết hạn
+    return false;
+  }
+  const mineAlertCount = () => (S.mine || []).filter(mineHasAlert).length;
+  function refreshMineBadge() {
+    const n = mineAlertCount();
+    $$("nav.tabs button").forEach(b => {
+      if (b.dataset.tab !== "mine") return;
+      let i = $(".chatbadge", b);
+      if (n) { if (!i) { i = document.createElement("i"); i.className = "chatbadge"; b.appendChild(i); } i.textContent = n > 9 ? "9+" : String(n); }
+      else if (i) i.remove();
+    });
+  }
   function startChatListener() {
     if (chatUnsub) { chatUnsub(); chatUnsub = null; }
     if (!S.user) return;
@@ -1886,6 +1949,7 @@
         return `<div class="lrow" data-chat="${esc(c.id)}">${iconHtml({ name: c.appName, pkg: c.appId }, "s")}<div class="g"><div class="nm ell">${esc(otherName)}<small>${esc(c.appName)}</small></div><div class="mt"><span class="ell">${esc(c.lastMsg || t("chatEmpty"))}</span></div></div>${isChatUnread(c) ? `<span class="urdot"></span>` : ""}<span class="go">💬</span></div>`;
       }).join("") : `<div class="empty"><div class="big">💬</div><p>${esc(t("noChats"))}</p></div>`);
       $$("[data-chat]", m).forEach(el => el.onclick = () => { const c = list.find(x => x.id === el.dataset.chat); if (!c) return;
+        const d = el.querySelector(".urdot"); if (d) d.remove(); // tắt dấu đỏ trên dòng này ngay
         const other = c.participants.find(u => u !== S.user.uid);
         const otherName = (c.names && c.names[other]) || (other === c.ownerUid ? c.ownerName : t("you"));
         openChatPage(c.id, { id: c.appId, name: c.appName, ownerUid: c.ownerUid, ownerName: c.ownerName }, otherName); });
@@ -1916,26 +1980,27 @@
   }
   function renderMe(m) {
     const r = getReminder();
-    m.innerHTML = header(t("tabMe"), "", topRight()) + `
+    m.style.paddingBottom = "calc(70px + env(safe-area-inset-bottom))"; // gọn vừa 1 màn hình
+    m.innerHTML = `<div class="mepg">` + header(t("tabMe"), "", topRight()) + `
       <div class="card"><div class="prow">
         <div class="avatar">${esc((S.me.name || "?")[0].toUpperCase())}</div>
         <div class="grow"><div class="title ell">${esc(S.me.name)}</div><div class="sub ell">${esc(S.me.testerEmail || S.user.email || "")}</div></div>
         <button class="ibtn" id="medit">${IC.edit}</button></div></div>
-      <div class="card" style="padding:4px 14px">
+      <div class="card" style="padding:2px 12px">
         <div class="mi"><div class="grow"><b>🌐 ${esc(t("langL"))}</b></div>
           <select id="mlang"><option value="auto">${esc(t("langAuto"))}</option>${Object.keys(LANG_NAMES).map(k => `<option value="${k}">${esc(LANG_NAMES[k])}</option>`).join("")}</select></div>
         <div class="mi" id="mrem"><div class="grow"><b>⏰ ${esc(t("reminderL"))}</b><small class="sub" style="display:block">${esc(t("reminderSub"))}</small></div><div class="sw ${r.on !== false ? "on" : ""}" id="msw"></div></div>
         <div class="mi" data-m="batt"><div class="grow"><b>🔋 ${esc(t("battL"))}</b></div><span class="chev">${IC.chev}</span></div>
       </div>
-      <div class="card" style="padding:4px 14px">
+      <div class="card" style="padding:2px 12px">
         <div class="mi" data-m="post"><div class="grow"><b>📘 ${esc(t("guidePost"))}</b></div><span class="chev">${IC.chev}</span></div>
         <div class="mi" data-m="test"><div class="grow"><b>🧪 ${esc(t("guideTest"))}</b></div><span class="chev">${IC.chev}</span></div>
         <div class="mi" data-m="group"><div class="grow"><b>👥 ${esc(t("obMenu"))}</b></div><span class="chev">${IC.chev}</span></div>
       </div>
-      <div class="card rate"><div class="mi" data-m="rate" style="border:0;padding:6px 0">
-        <div style="font-size:28px">⭐</div><div class="grow"><b>${esc(t("rateTitle"))}</b><span class="sub">${esc(t("rateBody"))}</span></div><span class="chev">${IC.chev}</span></div></div>
+      <div class="card rate"><div class="mi" data-m="rate" style="border:0;padding:4px 0">
+        <div style="font-size:24px">⭐</div><div class="grow"><b>${esc(t("rateTitle"))}</b><span class="sub">${esc(t("rateBody"))}</span></div><span class="chev">${IC.chev}</span></div></div>
       <div class="foot"><button class="link muted" id="mout">${esc(t("logout"))}</button><button class="link muted" id="mdel" style="color:var(--red)">${esc(t("deleteAcc"))}</button></div>
-      <p class="sub" style="text-align:center;margin-top:10px">v${esc(A && A.appVersion ? A.appVersion() : "web")}</p>`;
+      <p class="sub" style="text-align:center;margin-top:6px;font-size:12px">v${esc(A && A.appVersion ? A.appVersion() : "web")}</p></div>`;
     $("#medit").onclick = editProfile;
     const sel = $("#mlang"); sel.value = langPref();
     sel.onchange = async () => {
