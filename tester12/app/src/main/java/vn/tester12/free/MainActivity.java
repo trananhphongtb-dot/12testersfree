@@ -46,14 +46,8 @@ import android.graphics.BitmapFactory;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
-import com.google.mlkit.vision.common.InputImage;
-import com.google.mlkit.vision.text.TextRecognition;
-import com.google.mlkit.vision.text.TextRecognizer;
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import java.io.ByteArrayOutputStream;
 import java.text.SimpleDateFormat;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -76,8 +70,6 @@ public class MainActivity extends Activity {
     private static final int PICK_FILE = 41;
     private static final int PICK_SHOT = 42;
     private String shotCb;                                   // hàm JS chờ ảnh
-    private final Map<String, Uri> shots = new HashMap<>();  // ảnh gốc để đọc chữ
-    private int shotN = 0;
     private OnBackInvokedCallback backCallback;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
@@ -251,9 +243,6 @@ public class MainActivity extends Activity {
                     JSONObject o = new JSONObject();
                     o.put("img", shotDataUrl(uri, 1000, 110000));
                     o.put("at", shotTime(uri));
-                    String key = "s" + (++shotN);
-                    shots.put(key, uri);
-                    o.put("key", key);
                     jsCall(cb, o.toString());
                 } catch (Throwable e) {
                     jsRaw(cb, "null");
@@ -370,30 +359,6 @@ public class MainActivity extends Activity {
         }
         bmp.recycle();
         return out;
-    }
-
-    static void closeQuiet(TextRecognizer r) { try { r.close(); } catch (Exception ignored) { } }
-
-    /** Đọc chữ trong ảnh bằng ML Kit (chạy trên máy, không cần mạng). */
-    void ocr(String arg, String cb) {
-        try {
-            Bitmap bmp;
-            Uri uri = shots.get(arg);
-            if (uri != null) bmp = loadBitmap(uri, 2200);          // ảnh gốc, nét hơn
-            else {
-                String b64 = arg.substring(arg.indexOf(',') + 1);
-                byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
-                bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-            }
-            if (bmp == null) { jsRaw(cb, "null"); return; }
-            final Bitmap img = bmp;
-            TextRecognizer r = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
-            r.process(InputImage.fromBitmap(img, 0))
-                    .addOnSuccessListener(t -> { jsCall(cb, t.getText()); img.recycle(); closeQuiet(r); })
-                    .addOnFailureListener(e -> { jsRaw(cb, "null"); img.recycle(); closeQuiet(r); });
-        } catch (Throwable e) {
-            jsRaw(cb, "null");
-        }
     }
 
     /** Hiện bảng chọn tài khoản Google của máy, trả ID token cho JavaScript (Firebase dùng để đăng nhập). */
@@ -533,11 +498,6 @@ public class MainActivity extends Activity {
                     catch (ActivityNotFoundException e2) { shotCb = null; jsRaw(cb, "null"); }
                 }
             });
-        }
-
-        @JavascriptInterface
-        public void ocr(final String arg, final String cb) {
-            new Thread(() -> MainActivity.this.ocr(arg, cb)).start();
         }
 
         @JavascriptInterface
