@@ -85,15 +85,20 @@
     clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add("hidden"), 2600);
   }
   function openUrl(u) { if (A) A.openUrl(u); else window.open(u, "_blank"); }
-  // Gỡ app khỏi máy: qua cầu Android (hộp thoại gỡ của hệ thống); nếu không có
-  // cầu thì mở trang Google Play để người dùng tự bấm Gỡ ở đó.
+  // Mở app đã cài trên máy (cầu openApp đã có sẵn trong MainActivity: mở app,
+  // chưa cài thì mở trang Play); không có cầu thì mở trang Play trên web.
+  function openAppTap(a) {
+    if (!a || !a.pkg) return;
+    if (A && A.openApp) { try { A.openApp(a.pkg); return; } catch (e) {} }
+    openUrl(playUrl(a.pkg));
+  }
+  // Gỡ app khỏi máy: app đã cài -> hộp thoại gỡ của hệ thống; app chưa cài ->
+  // mở trang Google Play của app đó để gỡ/cài từ Play (kèm toast giải thích).
   // Kiểm tra đã cài chưa TRƯỚC: app chưa cài thì hệ thống không có gì để gỡ,
-  // hộp thoại gỡ không hiện (trong khi toast cũ vẫn báo "đã mở") — trường hợp
-  // này báo rõ là chưa cài và không gọi gỡ. Cầu isInstalled đã có sẵn trong
-  // MainActivity (installState cũng dùng nó), không cần sửa Java vòng này.
+  // hộp thoại gỡ không hiện — trường hợp này mở Play thay vì chỉ báo.
   function uninstallApp(pkg) {
     if (!pkg) return "missing";
-    if (A && A.isInstalled) { try { if (!A.isInstalled(pkg)) return "missing"; } catch (e) {} }
+    if (A && A.isInstalled) { try { if (!A.isInstalled(pkg)) { openUrl("market://details?id=" + pkg); return "missing"; } } catch (e) {} }
     if (A && A.uninstallApp) { try { A.uninstallApp(pkg); return "native"; } catch (e) {} }
     openUrl(A ? "market://details?id=" + pkg : playUrl(pkg));
     return "play";
@@ -101,7 +106,7 @@
   async function uninstallTap(a) {
     if (!(await ask(t("uninstallAsk", { name: a.name }), t("uninstallBtn"), true))) return;
     const r = uninstallApp(a.pkg);
-    toast(t(r === "native" ? "uninstallOpen" : r === "missing" ? "uninstallNotInstalled" : "uninstallPlay"));
+    toast(t(r === "native" ? "uninstallOpen" : r === "missing" ? "uninstallOpenPlay" : "uninstallPlay"));
   }
   const optinUrl = pkg => "https://play.google.com/apps/testing/" + pkg;
   const playUrl = pkg => "https://play.google.com/store/apps/details?id=" + pkg;
@@ -640,7 +645,6 @@
   function deadlineStr(a) { const c = ms(a.createdAt); if (!c) return today(); return addDays(dstr(new Date(c)), BASE_DAYS + EXT_DAYS * extCount(a)); }
   function daysLeft(a) { return diffDays(today(), deadlineStr(a)); }
   function isExpired(a) { return !a.done && daysLeft(a) < 0; }
-  function stopReason(a) { return a.done ? t("stopPublic") : t("stopNotDone"); }
   const verOf = pkg => { try { return A && A.versionOf ? (Number(A.versionOf(pkg)) || 0) : 0; } catch (e) { return 0; } };
   function stale(a) { const s = ms(a.ownerSeen); return !!s && Date.now() - s > STALE_DAYS * 86400000; }
   const jOf = a => (S.joined || {})[a.id];
@@ -823,25 +827,40 @@
   }
   function rowHtml(a, kind) {
     const own = isOwn(a), j = jOf(a), us = updState(a, j), td = doneTodayJ(j), up = daysUp(a), bd = [];
+    const isES = kind === "err" || kind === "stop";
     if (own) bd.push(`<span class="b w">${esc(t("ownerBadge"))}</span>`);
-    if (a.paused) bd.push(`<span class="b wa">⏸ ${esc(t("bPaused"))}</span>`);
-    if (!own) bd.push(td ? `<span class="b ok">✓ ${esc(t("bToday"))}</span>` : j ? `<span class="b wa">⏳ ${esc(t("bNotToday"))}</span>` : `<span class="b">${esc(t("bNever"))}</span>`);
-    if (!own && us.has) bd.push(`<span class="b wa">⤓ ${esc(t("bUpd"))}</span>`);
-    if (hasIssue(a)) bd.push(`<span class="b er">⚠ ${esc(t("bLink"))}</span>`);
-    if (a.errored) bd.push(`<span class="b er">⚠ ${esc(t("bError"))}</span>`);
-    if (a.locked) bd.push(`<span class="b er">🔒 ${esc(t("repLocked"))}</span>`);
-    if ((kind === "err" || kind === "stop") && repCount(a)) bd.push(`<span class="b er">⚠ ${esc(t("repCount", { n: repCount(a) }))}</span>`);
-    if (isExpired(a)) bd.push(`<span class="b er">⏰ ${esc(t("expiredLbl"))}</span>`);
-    if (kind === "stop") bd.push(`<span class="b er">⛔ ${esc(stopReason(a))}</span>`);
-    const go = own ? `<span class="go">${esc(t("openBtnOwn"))}</span>` : a.paused ? `<span class="go dn">⏸</span>`
+    if (isES) {
+      // Thẻ lỗi/dừng gọn: chỉ 1 chip lý do ngắn gọn, bỏ huy hiệu trạng thái test
+      // (Chưa/Đã test hôm nay, Không hoàn thành) và huy hiệu Cập nhật.
+      if (a.locked) bd.push(`<span class="b er">🔒 ${esc(t("repLocked"))}</span>`);
+      else if (a.errored) bd.push(`<span class="b er">⚠ ${esc(t("bError"))}</span>`);
+      else if (a.paused) bd.push(`<span class="b wa">⏸ ${esc(t("bPaused"))}</span>`);
+      else if (isExpired(a)) bd.push(`<span class="b er">⏰ ${esc(t("expiredLbl"))}</span>`);
+      if (!a.locked && repCount(a)) bd.push(`<span class="b er">⚠ ${esc(t("repCount", { n: repCount(a) }))}</span>`);
+    } else {
+      if (a.paused) bd.push(`<span class="b wa">⏸ ${esc(t("bPaused"))}</span>`);
+      // Tab Đã test đã nói rõ trạng thái nên không cần huy hiệu "Đã test hôm nay".
+      if (!own && kind !== "done") bd.push(td ? `<span class="b ok">✓ ${esc(t("bToday"))}</span>` : j ? `<span class="b wa">⏳ ${esc(t("bNotToday"))}</span>` : `<span class="b">${esc(t("bNever"))}</span>`);
+      if (!own && us.has) bd.push(`<span class="b wa">⤓ ${esc(t("bUpd"))}</span>`);
+      if (hasIssue(a)) bd.push(`<span class="b er">⚠ ${esc(t("bLink"))}</span>`);
+      if (a.errored) bd.push(`<span class="b er">⚠ ${esc(t("bError"))}</span>`);
+      if (a.locked) bd.push(`<span class="b er">🔒 ${esc(t("repLocked"))}</span>`);
+    }
+    const go = own ? "" : a.paused ? `<span class="go dn">⏸</span>`
       : td ? (us.has ? `<span class="go">⤓ +${ST.upd}⭐</span>` : `<span class="go dn">✓</span>`) : `<span class="go">+${ST.test}⭐</span>`;
-    // Nút gỡ chỉ hiện ở app lỗi / app đã dừng, không hiện ở app chỉ mới test xong.
-    const un = (kind === "err" || kind === "stop")
-      ? `<button class="go uninstall" data-uninstall="${esc(a.id)}">🗑 ${esc(t("uninstallBtn"))}</button>` : "";
+    // Nút Mở cho mọi app; nút Gỡ bé chỉ ở app lỗi / app đã dừng.
+    // App không còn trên máy → hiện nhãn "✓ Đã gỡ" thay nút Gỡ (kiểm tra lúc vẽ
+    // thẻ bằng installState sẵn có; không cầu/không có pkg thì mặc định hiện
+    // nút Gỡ như cũ). Quay lại app sau khi gỡ thì onAndroidResume vẽ lại tab
+    // nên nhãn tự đổi thành "Đã gỡ".
+    const tc = a.testersCount || 0, onDevice = a.pkg ? installState(a.pkg).installed : true;
+    const acts = `<div class="racts"><button class="mini open" data-open="${esc(a.id)}">▶ ${esc(t("openAppBtn"))}</button>`
+      + (isES ? (onDevice ? `<button class="mini uninstall" data-uninstall="${esc(a.id)}">🗑 ${esc(t("uninstallBtn"))}</button>`
+        : `<button class="mini removed" data-openplay="${esc(a.id)}">✓ ${esc(t("removedLbl"))}</button>`) : go) + `</div>`;
     return `<div class="lrow ${own ? "own" : ""}" data-app="${esc(a.id)}">${iconHtml(a, "s")}
       <div class="g"><div class="nm ell">${esc(a.name)}<small>${esc(shortName(a.ownerName))}</small></div>
         <div class="bd">${bd.join("")}</div>
-        <div class="mt"><span>👥 ${esc(t("nInstalled", { n: a.testersCount || 0 }))}</span><span>📅 ${up}/${BASE_DAYS + EXT_DAYS * extCount(a)}</span><span>${daysLeft(a) >= 0 ? esc(t("daysLeft", { n: daysLeft(a) })) : esc(t("expiredLbl"))}</span></div></div>${go}${un}</div>`;
+        <div class="mt"><span>👥 ${esc(t("nInstalled", { n: tc }))} · ${esc(t("nTested", { n: tc }))}</span><span>📅 ${up}/${BASE_DAYS + EXT_DAYS * extCount(a)}</span><span>${daysLeft(a) >= 0 ? esc(t("daysLeft", { n: daysLeft(a) })) : esc(t("expiredLbl"))}</span></div></div>${acts}</div>`;
   }
   function missionCard() {
     const n = missionN(), tt = missionT(), nxt = nextApp(""), l = Math.max(0, tt - n);
@@ -856,10 +875,8 @@
   }
   function rowTap(id) {
     const a = (S.apps || []).find(x => x.id === id); if (!a) return;
-    if (a.errored) return toast(t("errAppHidden"));
-    if (a.locked) return toast(t("lockedHint"));
-    if (a.paused) return toast(t("pausedHint"));
-    if (isExpired(a)) return toast(t("expiredHint"));
+    // App lỗi / dừng / hết hạn bấm vào vẫn mở được trang chi tiết (trang đó
+    // tự hiện chế độ chỉ xem, không làm các bước test nữa).
     openTest(id);
   }
   function paintRows(m) {
@@ -867,9 +884,19 @@
     box.innerHTML = list.length ? list.slice(0, S.shown).map(a => rowHtml(a, sub)).join("")
       : `<div class="empty"><div class="big">${sub === "act" ? "🎉" : "🫥"}</div><p>${esc(t(sub === "act" ? "noNeed" : "noneHere"))}</p></div>`;
     $$("[data-app]", box).forEach(el => el.onclick = () => rowTap(el.dataset.app));
+    $$("[data-open]", box).forEach(el => el.onclick = ev => {
+      ev.stopPropagation();
+      const a = list.find(x => x.id === el.dataset.open); if (a) openAppTap(a);
+    });
     $$("[data-uninstall]", box).forEach(el => el.onclick = ev => {
       ev.stopPropagation();
       const a = list.find(x => x.id === el.dataset.uninstall); if (a) uninstallTap(a);
+    });
+    // Nhãn "✓ Đã gỡ": bấm vào mở trang CH Play của app đó.
+    $$("[data-openplay]", box).forEach(el => el.onclick = ev => {
+      ev.stopPropagation();
+      const a = list.find(x => x.id === el.dataset.openplay); if (!a || !a.pkg) return;
+      openUrl(A ? "market://details?id=" + a.pkg : playUrl(a.pkg));
     });
     S.moreFn = S.shown < list.length ? () => { S.shown += PAGE; paintRows(m); } : null;
   }
@@ -934,11 +961,19 @@
     const iss = (a.issues || {})[S.user.uid];
     const head = `<div class="card" style="padding:12px">
       <div class="row">${iconHtml(a)}<div class="grow"><div class="title ell">${esc(a.name)}</div><div class="sub ell">${esc(a.pkg)} · ${esc(shortName(a.ownerName))}</div></div>
-        <div class="iconbtns"><button class="ibtn" data-x="share">${IC.share}</button>${a.ownerUid === S.user.uid ? "" : `<button class="ibtn" data-x="chat">${IC.chat}</button>`}<button class="ibtn r" data-x="report">${IC.flag}</button></div></div>
+        <div class="iconbtns"><button class="ibtn" data-x="open">${IC.ext}</button>${a.ownerUid === S.user.uid ? "" : `<button class="ibtn" data-x="chat">${IC.chat}</button>`}<button class="ibtn r" data-x="report">${IC.flag}</button></div></div>
       <div class="st3"><div><b>${a.testersCount || 0}/${a.target || 12}</b><small>${esc(t("stInstalledS"))}</small></div>
         <div><b>${daysUp(a)}/14</b><small>${esc(t("stAppDays"))}</small></div>
         <div><b>${j ? (j.days || 1) : 0}</b><small>${esc(t("stYourDays"))}</small></div></div></div>
       ${a.instr || a.desc ? `<div class="instr" style="margin-bottom:10px">${IC.info}<div>${esc(a.instr || a.desc)}</div></div>` : ""}`;
+    // App lỗi / dừng / hết hạn: bấm vào vẫn mở được trang này, nhưng chỉ xem
+    // (hiện lý do + 2 nút Mở/Gỡ), không làm các bước test nữa.
+    if (a.errored || a.locked || a.paused || isExpired(a)) {
+      const why = a.locked ? t("lockedHint") : a.errored ? t("errAppHidden") : a.paused ? t("pausedHint") : t("expiredHint");
+      return head + `<div class="issme">⚠ ${esc(why)}</div>
+        <div class="row" style="gap:8px;margin-top:10px"><button class="btn bl block" data-x="open" style="flex:1">▶ ${esc(t("openAppBtn"))}</button>
+        <button class="btn block" data-x="uninstall" style="flex:1;border:1px solid var(--red);color:var(--red);background:none">🗑 ${esc(t("uninstallBtn"))}</button></div>`;
+    }
     if (today1) {
       return head + `<div class="okbox">${IC.check}<div>${esc(t("todayTested"))}<small>${esc(t("comeBack"))}</small></div></div>
         ${us.has ? `${stepRow("upd", us.can, t("stepUpd"), us.can ? t("updReady", { p: ST.upd }) : t("updHint", { p: ST.upd }), us.can ? "" : `<button class="pill" data-x="upd">⤓ ${esc(t("btnUpdate"))}</button>`)}
@@ -979,7 +1014,8 @@
     $$("[data-x]", inner).forEach(b => b.onclick = async ev => {
       ev.stopPropagation();
       const k = b.dataset.x;
-      if (k === "share") { const txt = t("shareText", { name: a.name }) + "\n" + optinUrl(a.pkg); if (A) A.share(txt); else copyText(txt).then(() => toast(t("copied"))); }
+      if (k === "open") openAppTap(a);
+      else if (k === "uninstall") uninstallTap(a);
       else if (k === "chat") openChatForApp(a);
       else if (k === "report") reportApp(a);
       else if (k === "gplay") openUrl(optinUrl(a.pkg));
@@ -1228,9 +1264,13 @@
     html += act.map(mineCard).join("");
     if (!act.length && !fin.length) html += `<div class="empty"><div class="big">📦</div><p>${esc(t("noMine"))}</p></div>`;
     if (fin.length) html += `<div class="lbl">${esc(t("finishedApps"))}</div>` + fin.map(a => `<div class="lrow">${iconHtml(a, "s")}<div class="g"><div class="nm ell">${esc(a.name)}</div><div class="mt"><span>🏁 ${esc(t("bDone"))}</span></div></div>
-      <button class="go" data-reopen="${esc(a.id)}">↺ ${esc(t("reopen"))}</button></div>`).join("");
+      <div class="racts"><button class="mini open" data-openmine="${esc(a.id)}">▶ ${esc(t("openAppBtn"))}</button><button class="go" data-reopen="${esc(a.id)}">↺ ${esc(t("reopen"))}</button></div></div>`).join("");
     m.innerHTML = html;
     $("#madd", m).onclick = startAdd;
+    $$("[data-openmine]", m).forEach(b => b.onclick = ev => {
+      ev.stopPropagation();
+      const a = S.mine.find(x => x.id === b.dataset.openmine); if (a) openAppTap(a);
+    });
     $$("[data-reopen]", m).forEach(b => b.onclick = async () => {
       try { await appRef(b.dataset.reopen).update({ done: false, active: true }); S.apps = null; S.mine = null; renderTab(); } catch (e) { toast(failMsg(e)); }
     });
@@ -1274,7 +1314,7 @@
     if (a.active === false) chips.unshift(`<span class="chip">${esc(t("hidden"))}</span>`);
     return `<div class="mc ${open ? "open" : ""}" data-mine="${esc(a.id)}">
       <div class="row">${iconHtml(a, "s")}<div class="grow"><div class="nm ell">${esc(a.name)}</div>
-        <div class="chips">${chips.join("")}</div></div>${pend ? `<span class="badge">${esc(t("pendingN", { n: pend }))}</span>` : ""}</div>
+        <div class="chips">${chips.join("")}</div></div>${pend ? `<span class="badge">${esc(t("pendingN", { n: pend }))}</span>` : ""}<button class="mini open" data-openmine="${esc(a.id)}">▶ ${esc(t("openAppBtn"))}</button></div>
       ${a.paused ? `<div class="issme" style="margin-top:8px">⏸ ${esc(t("pausedOwn", { n: missionT() }))}</div>` : ""}
       ${issBoxHtml(a)}${repBoxHtml(a)}
       ${open ? `<div class="xp" data-stop>${mineExpandedHtml(a, ts)}</div>` : ""}
