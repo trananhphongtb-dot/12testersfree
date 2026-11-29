@@ -23,6 +23,15 @@
     } catch (e) {}
   }
 
+  // Ẩn thanh tab dưới khi bàn phím mở: với adjustResize, viewport co lại sẽ đẩy
+  // thanh tab fixed lên trên bàn phím — trông như tab nhảy lên / bị méo.
+  // Dò bằng focus (chắc chắn hơn đo chiều cao viewport, vì viewport co hay không tùy máy).
+  function watchKeyboard() {
+    const isField = el => el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+    document.addEventListener("focusin", e => { if (isField(e.target)) document.documentElement.classList.add("kbd"); });
+    document.addEventListener("focusout", () => setTimeout(() => { if (!isField(document.activeElement)) document.documentElement.classList.remove("kbd"); }, 60));
+  }
+
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, c =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -160,11 +169,6 @@
       res(v && v.img ? v : null);
     })));
     return pickImage({ withTime: true });
-  }
-  // Đọc chữ trong ảnh (ML Kit trên máy). null = máy không đọc được
-  function ocrImage(img) {
-    if (!A || !A.ocr) return Promise.resolve(null);
-    return new Promise(res => { A.ocr(img, nativeCb(v => res(typeof v === "string" ? v : null))); setTimeout(() => res(null), 20000); });
   }
   // App đã cài chưa, có cài từ Google Play không
   function installState(pkg) {
@@ -330,6 +334,7 @@
   // ================================================================ boot
   async function boot() {
     applyStatusBar();
+    watchKeyboard();
     await applyLang();
     if (typeof firebase === "undefined") {
       root.innerHTML = `<div class="empty"><div class="big">📶</div><p>${esc(t("errNet"))}</p>
@@ -1414,74 +1419,25 @@
 
   // ================================================================ Trang đăng / sửa app
   const CHIPS = ["chip14", "chipDaily", "chipFb", "chipShot"];
-  // Từ khóa nhận biết "đã là thành viên" / "chưa tham gia" trên trang Google Groups (nhiều ngôn ngữ)
-  const MEMBER_KW = ["rời khỏi nhóm", "rời nhóm", "bạn là thành viên", "leave group", "you're a member", "you are a member",
-    "gruppe verlassen", "abandonar grupo", "salir del grupo", "quitter le groupe", "sair do grupo", "abbandona gruppo",
-    "покинуть группу", "gruptan ayrıl", "keluar dari grup", "keluar kumpulan", "umalis sa grupo", "退出群组", "退出群組",
-    "グループを退会", "그룹 탈퇴", "समूह छोड़ें", "مغادرة المجموعة", "ออกจากกลุ่ม"];
-  const JOIN_KW = ["tham gia nhóm", "yêu cầu tham gia", "join group", "ask to join", "unirse al grupo", "unirme al grupo", "rejoindre le groupe",
-    "gruppe beitreten", "participar do grupo", "participar no grupo", "iscriviti al gruppo", "unisciti al gruppo", "присоединиться к группе",
-    "gruba katıl", "gabung grup", "bergabung dengan grup", "sertai kumpulan", "sumali sa grupo", "加入群组", "加入群組", "グループに参加",
-    "그룹 가입", "समूह से जुड़ें", "انضم إلى المجموعة", "เข้าร่วมกลุ่ม"];
-  async function scanShot(kind, sh, since) {
-    if (sh.at && since && sh.at < since - 5000) return { st: "fail", msg: t("scanOld") };
-    const txt = await ocrImage(sh.key || sh.img);
-    if (txt == null) return { st: "unsure" };
-    const low = String(txt).toLowerCase().replace(/[’`]/g, "'"), flat = low.replace(/\s+/g, "");
-    const words = low.replace(/\s+/g, " ").trim().length;
-    if (kind === "group") {
-      const has = flat.includes("12testersfree"), join = JOIN_KW.some(k => low.includes(k));
-      if (MEMBER_KW.some(k => low.includes(k))) return has ? { st: "ok" } : { st: "fail", msg: t("scanNoGroup") };
-      if (has && !join) return { st: "ok" };
-      if (join) return { st: "fail", msg: t("scanNotMember") };
-      return words > 40 ? { st: "fail", msg: t("scanNoGroup") } : { st: "unsure" };
-    }
-    if (flat.includes("12testersfree@googlegroups.com") || flat.includes("12testersfree@")) return { st: "ok" };
-    return words > 40 ? { st: "fail", msg: t("scanNoEmail") } : { st: "unsure" };
-  }
-  function vshotHtml(key, v, label) {
-    if (v.st === "ok" && !v.busy) return `<div class="vmini">
-      <img src="${v.img}" alt=""><span class="grow">✓ ${esc(t(key === "g" ? "grpShotOk" : "conShotOk"))}</span>
-      <button class="thx" data-v="${key}-del">✕</button></div>`;
-    const cls = v.busy ? "" : v.st === "ok" ? "ok" : v.st === "unsure" ? "mid" : v.st === "fail" ? "bad" : "";
-    const msg = v.busy ? t("scanning") : v.st === "ok" ? t("scanOk") : v.st === "unsure" ? t("scanUnsure") : v.st === "fail" ? v.msg : t("tapToPick");
-    return `<div class="vshot ${cls}" data-v="${key}">
-      ${v.img ? `<span class="thumbw"><img class="thumb" src="${v.img}" alt=""><button class="thx" data-v="${key}-del">✕</button></span>` : `<span class="vcam">${IC.cam}</span>`}
-      <div class="grow"><b>${esc(label)}</b><small>${esc(msg)}</small></div>
-      <span class="vst">${v.busy ? `<i class="mini-spin"></i>` : v.st === "ok" ? "✓" : v.st === "unsure" ? "?" : v.st === "fail" ? "✗" : ""}</span></div>`;
-  }
   const GV_KEY = () => "grpVerified_" + S.user.uid;
   const setupDone = () => !(S.me && S.me.setup === false) || LS.get("setup_" + S.user.uid, false) || LS.get(GV_KEY(), false);
-  const vOk = v => v.st === "ok" || v.st === "unsure";
-  // chọn ảnh → đọc chữ → ghi kết quả vào vs[g|c]
-  function bindVshots(el, vs, since, repaint) {
-    $$("[data-v]", el).forEach(b => b.onclick = async ev => {
-      ev.stopPropagation();
-      const k = b.dataset.v, v = vs[k[0]];
-      if (k.endsWith("-del")) { v.img = null; v.st = null; repaint(); return; }
-      if (v.busy) return;
-      const sh = await pickShot(); if (!sh) { toast(t("imgBad")); return; }
-      v.img = sh.img; v.st = null; v.busy = true; repaint();
-      const r = await scanShot(k[0] === "g" ? "group" : "console", sh, since);
-      v.busy = false; v.st = r.st; v.msg = r.msg || ""; repaint();
-    });
-  }
 
+  // Nút tự xác nhận đã làm xong một bước cài đặt (không còn gửi ảnh để kiểm tra)
+  const cfmBtn = (id, done) => `<button class="btn ${done ? "" : "ghost"} block" id="${id}" style="margin-top:10px" ${done ? "disabled" : ""}>${done ? "✓ " + esc(t("iDidItDone")) : esc(t("iDidIt"))}</button>`;
   // ================================================================ cổng vào nhóm Google (chỉ hỏi khi lần đầu Test / đăng app)
   function groupGate(then) {
-    const g = { st: null, img: null }, since = Date.now();
+    let done = false;
     page(t("gateTitle"), `<div class="card sucard" id="gg">
         <div class="sub" style="margin:0 0 10px">${esc(t("gateNote"))}</div>
         <div class="title" style="font-size:16px">${esc(t("ob1Title"))}</div>
         <div class="sub">${esc(t("ob1Body", { email: S.me.testerEmail || S.user.email || "" }))}</div>
         <button class="btn block" id="gjoin" style="margin:12px 0 8px">${esc(t("ob1Btn"))}</button>
-        <div id="gshot"></div></div>
+        ${cfmBtn("gcfm", false)}</div>
       <button class="btn block" id="gdone" style="padding:16px;font-size:16px">${esc(t("setupDone"))}</button>`, pg => {
-      const paint = () => { $("#gshot", pg).innerHTML = vshotHtml("g", g, t("grpShot")); bindVshots($("#gshot", pg), { g }, since, paint); };
-      paint();
       $("#gjoin", pg).onclick = () => openUrl(CG.link);
+      $("#gcfm", pg).onclick = () => { done = true; const b = $("#gcfm", pg); b.innerHTML = "✓ " + esc(t("iDidItDone")); b.disabled = true; b.classList.remove("ghost"); };
       $("#gdone", pg).onclick = async ev => {
-        if (!vOk(g)) { toast(t("setupHint")); const e = $("#gg", pg); e.classList.remove("flash"); void e.offsetWidth; e.classList.add("flash"); return; }
+        if (!done) { toast(t("setupHint")); const e = $("#gg", pg); e.classList.remove("flash"); void e.offsetWidth; e.classList.add("flash"); return; }
         busy(ev.target, true);
         LS.set("setup_" + S.user.uid, true);
         try { await userRef().update({ setup: true }); } catch (e) { console.error(e); }
@@ -1493,10 +1449,10 @@
   // ================================================================ màn thiết lập lần đầu (1 trang, 2 bước, bắt buộc)
   let SU = null;
   function renderSetup() {
-    if (!SU) SU = { g: { st: null, img: null }, c: { st: null, img: null }, since: Date.now() };
-    const stk = v => `<span class="stk ${vOk(v) ? "ok" : "no"}">${vOk(v) ? "✓" : "✗"}</span>`;
+    if (!SU) SU = { g: false, c: false };
+    const stk = d => `<span class="stk ${d ? "ok" : "no"}">${d ? "✓" : "✗"}</span>`;
     const paint = () => {
-      root.innerHTML = `<div class="auth" style="justify-content:flex-start;padding-top:18px">
+      root.innerHTML = `<div class="auth" style="justify-content:flex-start;padding-top:calc(18px + var(--sb))">
         <div class="lwrap" dir="ltr">
           <button class="lsel ${langOpen ? "open" : ""}" id="alang"><span>🌐</span><b class="grow">${esc(LANG_NAMES[LANG] || "English")}</b><span class="car">▾</span></button>
           ${langOpen ? `<div class="llist">${[deviceLang()].concat(Object.keys(LANG_NAMES).filter(k => k !== deviceLang())).map(k => `<button class="lopt ${k === LANG ? "on" : ""}" data-l="${k}">
@@ -1509,7 +1465,7 @@
             <div class="grow"><div class="title" style="font-size:16px">${esc(t("ob1Title"))}</div>
             <div class="sub">${esc(t("ob1Body", { email: S.me.testerEmail || S.user.email || "" }))}</div></div></div>
           <button class="btn block" id="sjoin" style="margin:12px 0 8px">${esc(t("ob1Btn"))}</button>
-          ${vshotHtml("g", SU.g, t("grpShot"))}</div>
+          ${cfmBtn("scfm-g", SU.g)}</div>
         <div class="card sucard" id="su2">${stk(SU.c)}
           <div class="row" style="align-items:flex-start;padding-right:34px"><div class="num">2</div>
             <div class="grow"><div class="title" style="font-size:16px">${esc(t("ob2Title"))}</div>
@@ -1517,7 +1473,7 @@
           ${copyRowHtml()}
           <div class="btns"><button class="btn ghost" id="scons">${IC.ext} ${esc(t("goConsole"))}</button>
             <button class="btn" id="sguide">${IC.help} ${esc(t("guideBtn"))}</button></div>
-          ${vshotHtml("c", SU.c, t("conShot"))}</div>
+          ${cfmBtn("scfm-c", SU.c)}</div>
         <button class="btn block" id="sdone" style="padding:16px;font-size:16px">${esc(t("setupDone"))}</button>
       </div>`;
       $("#alang").onclick = () => { langOpen = !langOpen; paint(); };
@@ -1528,9 +1484,10 @@
       $("#sjoin").onclick = () => openUrl(CG.link);
       $("#scons").onclick = () => openUrl(CONSOLE_URL);
       $("#sguide").onclick = () => slideGuide();
-      bindVshots(root, SU, SU.since, paint);
+      $("#scfm-g").onclick = () => { SU.g = true; paint(); };
+      $("#scfm-c").onclick = () => { SU.c = true; paint(); };
       $("#sdone").onclick = async ev => {
-        const miss = [!vOk(SU.g) && "su1", !vOk(SU.c) && "su2"].filter(Boolean);
+        const miss = [!SU.g && "su1", !SU.c && "su2"].filter(Boolean);
         if (miss.length) {
           toast(t("setupHint"));
           miss.forEach(id => { const e = document.getElementById(id); e.classList.remove("flash"); void e.offsetWidth; e.classList.add("flash"); });
@@ -1550,8 +1507,7 @@
   function addAppPage(a) {
     const isNew = !a, cost = isNew && actMine().length >= 1 ? POST_COST : 0;
     a = a || { name: "", pkg: "", icon: "", instr: "", target: 12 };
-    let icon = a.icon || "", countries = false;
-    const since = Date.now(), cv = { st: null, img: null };
+    let icon = a.icon || "", countries = false, conDone = false;
     const instr0 = a.instr || a.desc || "";
     page(isNew ? t("addApp") : t("edit"), `
       ${isNew ? `<div class="card pre">
@@ -1563,7 +1519,7 @@
           <div class="btns"><button class="btn ghost" id="pconsole">${IC.ext} ${esc(t("goConsole"))}</button>
             <button class="btn" id="pguide">${IC.help} ${esc(t("guideBtn"))}</button></div>
         </div>
-        <div id="pcon"></div>
+        ${cfmBtn("pconfirm", false)}
         <div class="toggle" id="ptoggle"><div class="sw"></div>
           <div><b>🌍 ${esc(t("countryConfirm"))}</b><small>${esc(t("countryConfirmBody"))}</small></div></div>
       </div>` : ""}
@@ -1590,16 +1546,12 @@
       <div class="err" id="perr"></div>
       <button class="btn block" id="psave" style="padding:16px;font-size:16px">${esc(isNew ? t("addAppBtn") + (cost ? " · " + cost + "⭐" : "") : t("save"))}</button>`,
     pg => {
-      const paintPre = () => {
-        if (!isNew) return;
-        $("#pcon", pg).innerHTML = vshotHtml("c", cv, t("conShot"));
-        bindVshots($("#pcon", pg), { c: cv }, since, paintPre);
-      };
       if (isNew) {
-        paintPre(); bindCopy(pg);
+        bindCopy(pg);
         const tg = $("#ptogg", pg); tg.onclick = () => { $("#pmore", pg).classList.toggle("hidden"); tg.textContent = ($("#pmore", pg).classList.contains("hidden") ? "▾ " : "▴ ") + t("guideToggle"); };
         $("#pconsole", pg).onclick = () => openUrl(CONSOLE_URL);
         $("#pguide", pg).onclick = () => slideGuide();
+        $("#pconfirm", pg).onclick = () => { conDone = true; const b = $("#pconfirm", pg); b.innerHTML = "✓ " + esc(t("iDidItDone")); b.disabled = true; b.classList.remove("ghost"); };
         $("#ptoggle", pg).onclick = () => { countries = !countries; $("#ptoggle", pg).classList.toggle("on", countries); };
       }
       $("#picon", pg).onclick = async () => {
@@ -1624,7 +1576,7 @@
         const name = nm.value.trim(), pkg = isNew ? pkgFrom(lk.value) : a.pkg, instr = ins.value.trim();
         const target = Math.max(12, Math.min(100, parseInt($("#ptarget", pg).value, 10) || 12));
         if (isNew) {
-          const bad = !vOk(cv) ? ["errConShot", "#pcon"] : !countries ? ["errCountry", "#ptoggle"] : null;
+          const bad = !conDone ? ["errConStep", "#pconfirm"] : !countries ? ["errCountry", "#ptoggle"] : null;
           if (bad) { err.textContent = t(bad[0]); $(bad[1], pg).scrollIntoView({ behavior: "smooth", block: "center" }); return; }
         }
         if (!icon) { err.textContent = t("errIcon"); return; }
