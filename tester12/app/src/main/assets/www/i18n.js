@@ -565,8 +565,8 @@ Object.assign(I18N.en, {
 });
 Object.assign(I18N.vi, { gateTitle: "Vào nhóm Google để test", gateNote: "Google Play chỉ cho cài bản test khi bạn đã ở trong nhóm Google của chúng tôi. Chỉ cần làm một lần." });
 Object.assign(I18N.en, { gateTitle: "Join the Google group to test", gateNote: "Google Play only lets you install test builds if you are in our Google group. You only need to do this once. (Reviewers: this step needs a real Google Groups account.)" });
-Object.assign(I18N.vi, { pausedHint: "App này đang tạm dừng vì chủ app 5 ngày chưa test app của người khác.", pausedOwn: "App đang tạm dừng vì bạn 5 ngày chưa test. Test 1 app của người khác là chạy lại ngay.", nPausedSub: "Test 1 app của người khác để bật lại", unpausedOk: "Đã bật lại các app của bạn" });
-Object.assign(I18N.en, { pausedHint: "This app is paused because its owner hasn't tested anyone's app for 5 days.", pausedOwn: "Paused because you haven't tested for 5 days. Test one app to turn it back on right away.", nPausedSub: "Test one app to turn it back on", unpausedOk: "Your apps are back on" });
+Object.assign(I18N.vi, { pausedHint: "App này đang tạm dừng vì chủ app 3 ngày chưa test app của người khác.", pausedOwn: "App đang tạm dừng vì bạn 3 ngày chưa test. Test 1 app của người khác là chạy lại ngay.", nPausedSub: "Test 1 app của người khác để bật lại", unpausedOk: "Đã bật lại các app của bạn" });
+Object.assign(I18N.en, { pausedHint: "This app is paused because its owner hasn't tested anyone's app for 3 days.", pausedOwn: "Paused because you haven't tested for 3 days. Test one app to turn it back on right away.", nPausedSub: "Test one app to turn it back on", unpausedOk: "Your apps are back on" });
 
 /* ===== 3.5: nhiệm vụ theo số app, gia hạn, app lỗi, chat ===== */
 Object.assign(I18N.vi, {
@@ -611,20 +611,32 @@ Object.assign(I18N.vi, {
   reportMsg: "⚠️ Báo cáo app \"{name}\": {r}",
   reportOk: "Đã gửi báo cáo cho chủ app.",
   reportOwn: "Đây là app của bạn, không cần báo cáo.",
-  reportLocked: "Đã gửi báo cáo. App đã bị khóa vì có 2 người báo cáo.",
+  reportLocked: "Đã gửi báo cáo. App đã bị khóa vì có 2 báo cáo.",
   repPay: "Yêu cầu thanh toán",
   repPayH: "App bắt trả phí / mở khóa mới dùng được",
   repHeavy: "Quá nặng",
   repHeavyH: "App nặng, chạy chậm, tốn pin hoặc dung lượng",
   repCrash: "Không mở được bị văng sớm",
   repCrashH: "Mở app là văng ra ngay, không dùng được",
+  repNoInstall: "Không cài được",
+  repNoInstallH: "Bấm cài đặt mà không cài được app",
+  reportLockMsg: "⚠️ App \"{name}\" đã bị dừng test vì có 2 báo cáo.",
+  noteChatMsg: "💬 Nhận xét app \"{name}\": {note}",
+  issChatMsg: "⚠️ Không cài được app \"{name}\": {r}",
+  repReject: "Từ chối",
+  repRejectTitle: "Từ chối báo cáo của {name}? Người báo cáo sẽ bị trừ 5⭐ và báo cáo sẽ bị xóa.",
+  repRejectOk: "Đã từ chối báo cáo, người báo cáo bị trừ 5⭐.",
+  repRejectNoStars: "Đã từ chối báo cáo, nhưng chưa trừ được 5⭐ (cần đăng rules 3.6.8 lên Firebase, hoặc người báo cáo còn ít hơn 5⭐).",
+  repRejectMsg: "Báo cáo của bạn về app \"{name}\" đã bị từ chối. Bạn bị trừ 5⭐.",
+  repTimes: "báo {n} lần",
+  skipBtn: "Bỏ qua",
   repLocked: "Đã khóa (2 báo cáo)",
   repCount: "{n} báo cáo",
-  lockedHint: "App này đã bị khóa vì có 2 người báo cáo. Chủ app cần sửa rồi bấm Tải lại.",
-  repOwnerTitle: "{n} người đã báo cáo app này",
+  lockedHint: "App này đã bị khóa vì có 2 báo cáo. Chủ app cần sửa rồi bấm Tải lại.",
+  repOwnerTitle: "{n} báo cáo về app này",
   repAnon: "Người báo cáo",
   repChat: "Nhắn tin",
-  repLockedNote: "App đã bị khóa vì có 2 người báo cáo. Sửa xong thì bấm “Đã sửa xong” để mở lại.",
+  repLockedNote: "App đã bị khóa vì có 2 báo cáo. Sửa xong thì bấm “Đã sửa xong” để mở lại.",
   uninstallBtn: "Gỡ",
   removedLbl: "Đã gỡ",
   openAppBtn: "Mở",
@@ -632,7 +644,7 @@ Object.assign(I18N.vi, {
   uninstallOpenPlay: "Đã mở CH Play, bạn bấm Gỡ ở đó nhé.",
   repNew: "⚠ {n} báo cáo mới",
   nLocked: "App bị khóa vì bị báo cáo · {name}",
-  nLockedSub: "Có 2 người báo cáo. Sửa xong bấm Đã sửa xong để mở lại."
+  nLockedSub: "Có 2 báo cáo. Sửa xong bấm Đã sửa xong để mở lại."
 });
 Object.assign(I18N.en, {
   reportTitle: "Report this app",
@@ -647,10 +659,22 @@ Object.assign(I18N.en, {
   repHeavyH: "The app is heavy, slow, drains battery or storage",
   repCrash: "Won't open / crashes soon",
   repCrashH: "The app crashes right after opening",
+  repNoInstall: "Cannot install",
+  repNoInstallH: "Tapping Install doesn't install the app",
+  reportLockMsg: "⚠️ App \"{name}\" is paused from testing after 2 reports.",
+  noteChatMsg: "💬 Feedback for \"{name}\": {note}",
+  issChatMsg: "⚠️ Cannot install \"{name}\": {r}",
+  repReject: "Reject",
+  repRejectTitle: "Reject the report from {name}? They lose 5⭐ and the report will be removed.",
+  repRejectOk: "Report rejected; the reporter loses 5⭐.",
+  repRejectNoStars: "Report rejected, but 5⭐ couldn't be deducted (publish the 3.6.8 rules on Firebase first, or the reporter has fewer than 5⭐).",
+  repRejectMsg: "Your report about \"{name}\" was rejected. You lose 5⭐.",
+  repTimes: "reported {n} times",
+  skipBtn: "Skip",
   repLocked: "Locked (2 reports)",
   repCount: "{n} report(s)",
   lockedHint: "This app is locked after 2 reports. The owner needs to fix it and tap Reload.",
-  repOwnerTitle: "{n} people reported this app",
+  repOwnerTitle: "{n} reports about this app",
   repAnon: "A tester",
   repChat: "Message",
   repLockedNote: "This app is locked after 2 reports. Tap “Fixed” after fixing it to reopen it.",
@@ -661,5 +685,5 @@ Object.assign(I18N.en, {
   uninstallOpenPlay: "Opened Google Play — tap Uninstall there.",
   repNew: "⚠ {n} new report(s)",
   nLocked: "App locked after reports · {name}",
-  nLockedSub: "2 people reported it. Tap Fixed after fixing to reopen it."
+  nLockedSub: "It has 2 reports. Tap Fixed after fixing to reopen it."
 });
