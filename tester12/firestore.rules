@@ -1,5 +1,5 @@
 rules_version = '2';
-// Quy tắc bảo mật cho 12 Testers Free (bản 3.6.4).
+// Quy tắc bảo mật cho 12 Testers Free (bản 3.6.8).
 // Dán toàn bộ vào Firebase Console > Firestore Database > Rules > Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -9,6 +9,10 @@ service cloud.firestore {
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function str(v, maxLen) { return v is string && v.size() <= maxLen; }
     function myStarsAfter() { return getAfter(/databases/$(database)/documents/users/$(me())).data.stars; }
+    // Đọc doc app (trước / sau khi ghi) để kiểm chứng việc chủ app trừ sao
+    // khi từ chối báo cáo (xem nhánh trừ sao ở rules của /users/{uid}).
+    function appDoc(appId) { return get(/databases/$(database)/documents/apps/$(appId)).data; }
+    function appDocAfter(appId) { return getAfter(/databases/$(database)/documents/apps/$(appId)).data; }
 
     // ---------- hồ sơ người dùng (riêng tư) ----------
     match /users/{uid} {
@@ -17,12 +21,28 @@ service cloud.firestore {
         && request.resource.data.stars == 0
         && str(request.resource.data.name, 40);
       // Sao: +5 mỗi lần test (+5 cập nhật = +10), -5 khi báo cáo bị từ chối, -10 khi đăng thêm app / gia hạn 7 ngày.
-      allow update: if signedIn() && me() == uid
-        && changed().hasOnly(['name', 'testerEmail', 'stars', 'lang', 'slots', 'mdays', 'chk', 'setup'])
-        && str(request.resource.data.name, 40)
-        && (!('stars' in changed()) || (
-              request.resource.data.stars >= 0
-              && (request.resource.data.stars - resource.data.get('stars', 0)) in [2, 5, 10, 20, -5, -10]));
+      // Chủ app từ chối báo cáo thì trừ đúng 5⭐ của người báo cáo (nhánh 2):
+      // chỉ trừ được trong cùng lần ghi xóa báo cáo đó khỏi app.
+      allow update: if signedIn() && (
+        (me() == uid
+          && changed().hasOnly(['name', 'testerEmail', 'stars', 'lang', 'slots', 'mdays', 'chk', 'setup'])
+          && str(request.resource.data.name, 40)
+          && (!('stars' in changed()) || (
+                request.resource.data.stars >= 0
+                && (request.resource.data.stars - resource.data.get('stars', 0)) in [2, 5, 10, 20, -5, -10])))
+        ||
+        // chủ app trừ 5⭐ của người đã báo cáo app của mình: báo cáo phải còn
+        // đó trước khi ghi (get) và đã bị xóa sau khi ghi (getAfter) nên
+        // không trừ lặp, không trừ người chưa từng báo cáo, không trừ nhầm app khác.
+        (me() != uid
+          && changed().hasOnly(['stars', 'penApp'])
+          && str(request.resource.data.penApp, 50)
+          && appDoc(request.resource.data.penApp).ownerUid == me()
+          && uid in appDoc(request.resource.data.penApp).get('appReports', {})
+          && !(uid in appDocAfter(request.resource.data.penApp).get('appReports', {}))
+          && request.resource.data.stars == resource.data.get('stars', 0) - 5
+          && request.resource.data.stars >= 0)
+      );
       allow delete: if signedIn() && me() == uid;
 
       match /joined/{appId} {
@@ -59,11 +79,13 @@ service cloud.firestore {
         (isOwner()
           && changed().hasOnly(['name', 'instr', 'icon', 'target', 'active', 'ownerName', 'ownerStars', 'issues', 'swapCount',
                              'paused', 'pausedAt', 'ownerSeen', 'ver', 'upAt', 'done', 'testedAt', 'extCount', 'errored',
-                             'appReports', 'locked'])
+                             'appReports', 'locked', 'repCount'])
           && (!('extCount' in changed()) || request.resource.data.extCount == resource.data.get('extCount', 0) + 1)
           && (!('errored' in changed()) || request.resource.data.errored == false)
-          && (!('appReports' in changed()) || request.resource.data.appReports.size() == 0)
-          && (!('locked' in changed()) || request.resource.data.locked == false)
+          && (!('appReports' in changed()) || request.resource.data.appReports.size() == 0
+              || reportRemovedOne())
+          && (!('repCount' in changed()) || request.resource.data.repCount == 0 || repCountAfterReject())
+          && (!('locked' in changed()) || request.resource.data.locked == (request.resource.data.get('repCount', 0) >= 2))
           && validApp(request.resource.data)
           && (!('issues' in changed()) || request.resource.data.issues.size() == 0)
           && (!('swapCount' in changed()) || request.resource.data.swapCount == resource.data.get('swapCount', 0) + 1)
@@ -94,16 +116,23 @@ service cloud.firestore {
                 && request.resource.data.ver == resource.data.get('verPend', {}).get('v', -1)
                 && resource.data.get('verPend', {}).get('by', '') != me())))
         ||
-        // người test báo cáo app (3 lý do mới: trả phí / quá nặng / văng sớm):
-        // chỉ được ghi/sửa dòng của chính mình trong appReports; đủ 2 người
-        // khác nhau thì app bị khóa (locked phải bằng đúng appReports.size() >= 2)
+        // người test báo cáo app (4 lý do: trả phí / quá nặng / văng sớm / không cài được):
+        // chỉ được ghi/sửa dòng của chính mình trong appReports (n = số lần
+        // mình đã báo cáo, tăng đúng 1 mỗi lần); khóa khi TỔNG số báo cáo
+        // (repCount) >= 2 — cùng 1 người báo 2 lần cũng khóa; báo "không cài
+        // được" thì app bị ẩn ngay (errored) như luồng không cài được cũ.
         (signedIn() && resource.data.ownerUid != me()
-          && changed().hasOnly(['appReports', 'locked'])
+          && changed().hasOnly(['appReports', 'repCount', 'locked', 'errored'])
           && request.resource.data.appReports.diff(resource.data.get('appReports', {})).affectedKeys().hasOnly([me()])
-          && request.resource.data.appReports[me()].r in ['repPay', 'repHeavy', 'repCrash']
+          && request.resource.data.appReports[me()].r in ['repPay', 'repHeavy', 'repCrash', 'repNoInstall']
           && str(request.resource.data.appReports[me()].get('name', ''), 40)
           && request.resource.data.appReports[me()].get('at', 0) is int
-          && (!('locked' in changed()) || request.resource.data.locked == (request.resource.data.appReports.size() >= 2)))
+          && request.resource.data.appReports[me()].get('n', 0) is int
+          && request.resource.data.appReports[me()].n == (me() in resource.data.get('appReports', {}) ? resource.data.appReports[me()].get('n', 1) : 0) + 1
+          && request.resource.data.repCount == resource.data.get('repCount', resource.data.get('appReports', {}).size()) + 1
+          && request.resource.data.repCount >= 0
+          && (!('locked' in changed()) || request.resource.data.locked == (request.resource.data.repCount >= 2))
+          && (!('errored' in changed()) || (request.resource.data.appReports[me()].r == 'repNoInstall' && request.resource.data.errored == true)))
         ||
         // người test báo "không cài được" (chỉ sửa dòng của chính mình)
         (signedIn() && resource.data.ownerUid != me()
@@ -114,6 +143,20 @@ service cloud.firestore {
               || request.resource.data.issues[me()].r in ['issLink', 'issCountry', 'issElig']));
 
       allow delete: if isOwner();
+
+      // Từ chối 1 báo cáo: chỉ xóa đúng 1 dòng khỏi appReports, không thêm/sửa dòng khác.
+      function reportRemovedOne() {
+        let d = request.resource.data.appReports.diff(resource.data.get('appReports', {}));
+        return d.removedKeys().size() == 1 && d.addedKeys().size() == 0 && d.changedKeys().size() == 0;
+      }
+      // repCount mới sau khi từ chối = repCount cũ - số lần báo cáo của người
+      // vừa bị xóa khỏi appReports (app cũ chưa có repCount thì tính từ số dòng).
+      function repCountAfterReject() {
+        let d = request.resource.data.appReports.diff(resource.data.get('appReports', {}));
+        let oldTotal = resource.data.get('repCount', resource.data.get('appReports', {}).size());
+        let removedN = resource.data.get('appReports', {}).get(d.removedKeys()[0], {}).get('n', 1);
+        return request.resource.data.repCount == oldTotal - removedN;
+      }
 
       function appOwner() { return get(/databases/$(database)/documents/apps/$(appId)).data.ownerUid; }
 
