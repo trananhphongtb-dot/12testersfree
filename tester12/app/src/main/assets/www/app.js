@@ -1922,15 +1922,18 @@
   // { latestVersionCode: <số, vd 14>, latestVersionName: "3.6.0",
   //   updateUrl: "https://play.google.com/store/apps/details?id=vn.tester12.free" }
   // Chưa có document, hoặc mạng lỗi -> im lặng, không hiện gì.
+  // Mỗi bản mới chỉ hiện bảng chọn 1 lần: bấm "Để sau" thì ghi lại số bản
+  // đã từ chối, lần mở sau không hiện nữa tới khi có bản mới hơn.
   async function checkAppUpdate() {
     try {
       const s = await db.collection("config").doc("app").get();
       if (!s.exists) return;
       const d = s.data() || {};
       if (!d.latestVersionCode || d.latestVersionCode <= (window.APP_VERSION_CODE || 0)) return;
+      if (LS.get("updDismissed_" + S.user.uid, 0) == d.latestVersionCode) return;
       sheet(`<h2>${esc(t("updTitle"))}</h2><p class="sub" style="margin-top:0">${esc(t("updText", { v: d.latestVersionName || d.latestVersionCode }))}</p>
         <div class="btns"><button class="btn ghost" data-u="later">${esc(t("updLater"))}</button><button class="btn bl" data-u="now">${esc(t("updNow"))}</button></div>`, el => {
-        $("[data-u=later]", el).onclick = closeTop;
+        $("[data-u=later]", el).onclick = () => { LS.set("updDismissed_" + S.user.uid, d.latestVersionCode); closeTop(); };
         $("[data-u=now]", el).onclick = () => { closeTop(); openUrl(d.updateUrl || playUrl(window.OUR_PACKAGE || "vn.tester12.free")); };
       });
     } catch (e) { /* không có config / không có mạng: không hiện gì */ }
@@ -2129,12 +2132,9 @@
       return list;
     };
     group().forEach(c => markChatRead(c.id));
-    const apps = [...new Set(group().map(c => chatAppName(c)).filter(Boolean))];
     const pg = page(otherName || t("chatTitle"), `<div class="chatwrap"><div class="chatlog" id="clog"><div class="spinner"></div></div>
       <div class="chatbox"><input id="cmsg" maxlength="1000" placeholder="${esc(t("chatPh"))}"><button class="btn bl" id="csend">${esc(t("chatSend"))}</button></div></div>`);
     pg.classList.add("chatpg");
-    // hiện tên các app liên quan ngay dưới tên người chat
-    if (apps.length) { const h2 = $("h2", pg); if (h2) h2.innerHTML = esc(otherName || t("chatTitle")) + `<small class="chatsub">${esc(apps.join(" · "))}</small>`; }
     const log = $("#clog", pg);
     const byChat = {}; // chatId -> [tin nhắn]
     const unsubs = [];
