@@ -240,7 +240,7 @@
     applyStatusBar();
     if (backFromApp()) return;
     if (curTest && curTest.pg.isConnected) { curTest.paint(); return; }
-    if (S.user && S.me && !stack.length && (S.tab === "test" || S.tab === "chat")) renderTab();
+    if (S.user && S.me && !stack.length && (S.tab === "test" || S.tab === "chat")) { if (S.tab === "test") S.sub = "act"; renderTab(); }
   };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) backFromApp(); });
 
@@ -364,22 +364,38 @@
       Object.keys(proofs).forEach(k => delete proofs[k]); away = null; curTest = null;
       if (!u) { renderAuth("login"); return; }
       if (!LS.get("langChosen", false)) { LS.set("langChosen", true); if (LS.get("langPref", null) == null) LS.set("langPref", "auto"); await applyLang(); }
-      root.innerHTML = `<div class="spinner"></div>`;
-      try {
-        // Vẽ màn chính nhanh: 4 lượt tải chạy song song (trước đây loadMe xong mới
-        // tới 3 lượt kia), và missionCheck chạy nền — không đợi ghi Firestore xong
-        // mới vẽ màn hình, vì missionCheck chỉ cập nhật mốc hoạt động của chủ app.
-        await Promise.all([loadMe(), loadMine(), loadJoined(), loadApps()]);
-        missionCheck().catch(() => {});
-        setupNotify(); renderShell(); startChatListener(); checkAppUpdate();
-        loadMineTesters().then(refreshDot).catch(() => {}); reconcileRejects().then(refreshDot);
+      // Vào app hiện giao diện ngay: có dữ liệu cũ trong máy thì vẽ shell +
+      // danh sách từ cache lập tức, 4 lượt tải Firestore chạy ngầm phía sau
+      // rồi vẽ lại khi xong. Chưa có cache (mở lần đầu) mới hiện spinner.
+      const cached = readAppsCache();
+      if (cached) {
+        S.apps = cached; S.appsAt = Date.now();
+        // S.me tạm để vẽ shell (số sao/tên thật do loadMe ghi đè ngay sau)
+        S.me = { stars: 0, name: "", setup: false };
+        renderShell();
+      } else {
+        root.innerHTML = `<div class="spinner"></div>`;
       }
-      catch (e) {
-        console.error(e);
-        root.innerHTML = `<div class="empty"><div class="big">⚠️</div><p>${esc(t("errNet"))}</p>
-          <button class="btn" id="rt">${esc(t("retry"))}</button></div>`;
-        $("#rt").onclick = () => location.reload();
-      }
+      // 4 lượt tải chạy song song ở nền; missionCheck chỉ cập nhật mốc hoạt
+      // động của chủ app nên không đợi ghi xong mới vẽ màn hình.
+      Promise.all([loadMe(), loadMine(), loadJoined(), loadApps(true)])
+        .then(() => {
+          missionCheck().catch(() => {});
+          setupNotify(); startChatListener(); checkAppUpdate();
+          loadMineTesters().then(refreshDot).catch(() => {}); reconcileRejects().then(refreshDot);
+          // dữ liệu mới về: vẽ lại toàn bộ nếu chưa mở trang nào; nếu đang
+          // mở trang test/chat thì chỉ cập nhật sao + badge, không phá trang.
+          if (!stack.length) renderShell();
+          else { $$(".mystars").forEach(el => el.innerHTML = starTxt(S.me.stars)); refreshDot(); }
+        })
+        .catch(e => {
+          console.error(e);
+          if (!cached) {
+            root.innerHTML = `<div class="empty"><div class="big">⚠️</div><p>${esc(t("errNet"))}</p>
+              <button class="btn" id="rt">${esc(t("retry"))}</button></div>`;
+            $("#rt").onclick = () => location.reload();
+          } else toast(t("errNet"));
+        });
     });
   }
   const userRef = () => db.collection("users").doc(S.user.uid);
@@ -543,6 +559,8 @@
   }
   function go(tab, opts) {
     S.tab = tab; S.shown = PAGE; S.moreFn = null;
+    // Vào lại tab Test luôn ở cột Chưa test (3.6.8, thay hành vi 3.6.5).
+    if (tab === "test") S.sub = "act";
     $$("nav.tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
     window.scrollTo(0, 0);
     renderTab(opts);
@@ -636,7 +654,7 @@
   const legend = () => `<div class="legend"><span class="a">${esc(t("stA"))}</span><span class="p">${esc(t("stP"))}</span><span class="r">${esc(t("stR"))}</span><span class="m">${esc(t("stM"))}</span></div>`;
 
   // ================================================================ 3.0 — dữ liệu & nhiệm vụ ngày
-  const MISSION = 12, STALE_DAYS = 15, IDLE_DAYS = 5;
+  const MISSION = 12, STALE_DAYS = 15, IDLE_DAYS = 3;
   // hạn test của 1 app: 14 ngày kể từ ngày đăng + 7 ngày cho mỗi lần gia hạn
   const BASE_DAYS = 14, EXT_DAYS = 7, EXT_COST = 10;
   const extCount = a => (a && a.extCount) || 0;
@@ -675,6 +693,13 @@
   }
 
   const needList = () => availApps().filter(a => !doneTodayJ(jOf(a))).sort(cmpApps);
+  // App vừa bỏ qua trong ngày: xếp xuống cuối danh sách Chưa test (điểm 1).
+  // Lưu ở máy theo ngày, sang ngày mới tự reset; bỏ qua tiếp thì xuống cuối
+  // sau các app đã bỏ qua trước đó, theo đúng thứ tự đã bỏ qua.
+  const skipKey = () => "skipOrder_" + S.user.uid;
+  function skipList() { const s = LS.get(skipKey(), null); return (s && s.day === today() && Array.isArray(s.ids)) ? s.ids : []; }
+  function addSkip(id) { const ids = skipList(); if (!ids.includes(id)) ids.push(id); LS.set(skipKey(), { day: today(), ids }); }
+  const skipIdx = a => skipList().indexOf(a.id);
   const nextApp = ex => needList().find(a => a.id !== ex);
   function awardInfo(b, stars, countMission) {
     const day = today(), md = S.me.mdays || {}, u = { stars: FV.increment(stars) };
@@ -778,6 +803,11 @@
   const isOwn = a => a.ownerUid === S.user.uid;
   const rank = a => { const j = jOf(a); return j ? (doneTodayJ(j) ? 2 : 1) : 3; };
   function cmpApps(x, y) {
+    // App đã bỏ qua trong ngày luôn xếp sau app chưa bỏ qua; trong nhóm đã
+    // bỏ qua thì xếp theo thứ tự bỏ qua (bỏ qua sau nằm dưới cùng).
+    const sx = skipIdx(x), sy = skipIdx(y);
+    if ((sx < 0) !== (sy < 0)) return sx < 0 ? -1 : 1;
+    if (sx >= 0 && sy >= 0 && sx !== sy) return sx - sy;
     const rx = rank(x), ry = rank(y);
     if (rx !== ry) return rx - ry;
     if (hasIssue(x) !== hasIssue(y)) return hasIssue(x) ? 1 : -1;
@@ -806,22 +836,17 @@
   }
 
   async function renderTest(m) {
+    // Vẽ ngay từ dữ liệu đang có (cache lúc mở app, hoặc dữ liệu đã tải):
+    // không đợi các lượt tải Firestore xong mới hiện danh sách.
     if (!S.apps) {
-      // Có dữ liệu cũ trong máy: vẽ danh sách ngay, tải mới ở nền rồi vẽ lại.
       const cached = readAppsCache();
-      if (cached) {
-        S.apps = cached; S.appsAt = Date.now();
-        paintTest(m); pushMission(); refreshDot();
-        Promise.all([loadApps(true), loadJoined(), S.mine ? null : loadMine()])
-          .then(() => { if (S.tab === "test" && $("#main") === m) paintTest(m); })
-          .catch(() => {});
-        return;
-      }
-      spin(m);
+      if (cached) { S.apps = cached; S.appsAt = Date.now(); }
+      else spin(m);
     }
+    if (S.apps) { paintTest(m); pushMission(); refreshDot(); }
     try { await Promise.all([loadApps(), loadJoined(), S.mine ? null : loadMine()]); }
-    catch (e) { console.error(e); return failBox(m, () => renderTest(m)); }
-    if (S.tab !== "test") return;
+    catch (e) { console.error(e); if (!S.apps) return failBox(m, () => renderTest(m)); }
+    if (S.tab !== "test" || $("#main") !== m) return;
     paintTest(m); pushMission(); refreshDot();
   }
   function rowHtml(a, kind) {
@@ -991,6 +1016,7 @@
       ${shots}
       <textarea class="dnote" maxlength="200" rows="2" placeholder="${esc(t("notePh2"))}">${esc(p.note || "")}</textarea>
       <button class="btn bl block" data-x="send" style="margin-top:10px;padding:15px">${esc(t("sendResult", { p: ST.test }))}</button>
+      <button class="btn ghost block" data-x="skip" style="margin-top:8px">⏭ ${esc(t("skipBtn"))}</button>
       <div class="hint" style="text-align:center">${esc(t("sendHint"))}</div>`;
   }
   function openTest(id) {
@@ -1031,6 +1057,17 @@
       }
       else if (k === "del") { p.imgs.splice(+b.dataset.i || 0, 1); paint(); }
       else if (k === "send") submitTest(a, b, inner, paint);
+      // Bỏ qua app đang test -> ghi app vào cuối hàng đợi trong ngày rồi tự
+      // mở app tiếp theo cần test (điểm 1); hết app thì báo hết bằng chuỗi
+      // sẵn có.
+      else if (k === "skip") {
+        addSkip(a.id);
+        // Vẽ lại danh sách ngay để app vừa bỏ qua xuống cuối khi quay lại.
+        const mm = $("#main"); if (mm && S.tab === "test") paintTest(mm);
+        const nxt = nextApp(a.id);
+        if (!nxt) { toast(t("noNext")); return; }
+        closeAll(); curTest = null; openTest(nxt.id);
+      }
     });
   }
 
@@ -1077,12 +1114,17 @@
       touchOwn();
       pushMission();
       afterTest(a, stars, bonus, completed);
+      // Nhận xét khi nộp bài -> gửi luôn thành tin nhắn chat cho chủ app
+      // (điểm 5); nhận xét vẫn lưu ở chỗ cũ trong bài test như trước.
+      const note = String(p.note || "").trim();
+      if (note) sendChatTo(a, a.ownerUid, t("noteChatMsg", { name: a.name, note: note.slice(0, 200) }), a.ownerName)
+        .catch(e => console.error(e));
     } catch (e) { busy(btn, false); toast(failMsg(e)); }
   }
   // sau khi test xong: cộng sao + gợi ý app tiếp theo
   function afterTest(a, stars, bonus, completed) {
     closeAll(); curTest = null;
-    S.sub = "done"; // app vừa test xong chuyển sang tab Đã test ngay
+    S.sub = "act"; // test xong ở lại cột Chưa test (3.6.8, thay hành vi 3.6.5)
     const m = $("#main"); if (m && S.tab === "test") paintTest(m);
     const n = missionN(), tt = missionT(), nxt = nextApp(a.id);
     sheet(`<div style="text-align:center">
@@ -1109,6 +1151,9 @@
         try {
           await appRef(a.id).update({ ["issues." + S.user.uid]: v, errored: true });
           a.issues = Object.assign({}, a.issues, { [S.user.uid]: v }); a.errored = true;
+          // Vấn đề không cài được cũng tới chủ app dưới dạng tin nhắn chat
+          // (điểm 9), không chỉ hiện ở tab App của tôi.
+          sendChatTo(a, a.ownerUid, t("issChatMsg", { name: a.name, r: t(r) }), a.ownerName).catch(e => console.error(e));
           closeTop(); toast(t("issSentToast")); repaint();
           if (r === "issElig") eligSheet();
         } catch (e) { busy(b, false); toast(failMsg(e)); }
@@ -1124,12 +1169,17 @@
       $("[data-close]", el).onclick = closeTop; $("[data-g]", el).onclick = () => openUrl(CG.link);
     });
   }
-  // Báo cáo app (bản 3.6): chỉ 3 lý do này, không có báo cáo lừa đảo.
+  // Báo cáo app (bản 3.6.8): 4 lý do (thêm "Không cài được" — điểm 8).
   // Báo cáo được gửi cho chủ app dưới dạng tin nhắn chat, đồng thời ghi vào
-  // appReports của app. 2 người khác nhau báo cáo -> app bị khóa, ẩn khỏi
-  // danh sách test cho tới khi chủ app sửa xong.
-  const REP_REASONS = ["repPay", "repHeavy", "repCrash"];
-  const repCount = a => Object.keys(a.appReports || {}).length;
+  // appReports của app. Khóa khi TỔNG số báo cáo >= 2 (điểm 4) — cùng 1
+  // người báo 2 lần cũng khóa; app bị khóa ẩn khỏi danh sách test cho tới
+  // khi chủ app sửa xong hoặc từ chối báo cáo.
+  const REP_REASONS = ["repPay", "repHeavy", "repCrash", "repNoInstall"];
+  // Tổng số báo cáo của 1 app: cộng dồn repCount của app (mỗi lần báo cáo
+  // +1, kể cả cùng 1 người báo 2 lần) — app cũ chưa có repCount thì tính
+  // bằng số dòng appReports. Khóa app khi tổng >= 2 (3.6.8, thay luật cũ
+  // khóa khi có 2 người khác nhau báo cáo).
+  const repCount = a => a.repCount || Object.keys(a.appReports || {}).length;
   function reportApp(a) {
     sheet(`<h3>${esc(t("reportTitle"))}</h3><p class="sub" style="margin-top:0">${esc(t("reportSub"))}</p>
       ${REP_REASONS.map(r => `<button class="opt" data-r="${r}"><b>${esc(t(r))}</b><small>${esc(t(r + "H"))}</small></button>`).join("")}
@@ -1144,13 +1194,44 @@
           if (!id) { busy(b, false); return; }
           const msgText = t("reportMsg", { name: a.name, r: t(r) });
           const b2 = db.batch(), mr = chatRef(id).collection("messages").doc();
-          b2.set(mr, { from: S.user.uid, text: msgText.slice(0, 1000), at: FV.serverTimestamp() });
+          b2.set(mr, { from: S.user.uid, text: msgText.slice(0, 1000), at: FV.serverTimestamp(), appName: a.name });
           b2.update(chatRef(id), { lastMsg: msgText.slice(0, 200), updatedAt: FV.serverTimestamp(), lastFrom: S.user.uid });
           await b2.commit();
-          const reps = Object.assign({}, a.appReports, { [S.user.uid]: { r, at: Date.now(), name: shortName(S.me.name) } });
-          const locked = Object.keys(reps).length >= 2;
-          await appRef(a.id).update({ appReports: reps, locked });
+          // Báo cáo được gửi cho chủ app dưới dạng tin nhắn chat (điểm 9),
+          // đồng thời ghi vào appReports của app: dòng của mình giữ số lần
+          // báo cáo n (tăng 1 mỗi lần) và repCount là TỔNG số báo cáo.
+          // Khóa khi tổng >= 2 — cùng 1 người báo 2 lần cũng khóa (điểm 4).
+          // Báo "không cài được" thì app bị ẩn ngay (errored) như luồng
+          // không cài được cũ (điểm 8).
+          const prev = (a.appReports || {})[S.user.uid] || {};
+          const reps = Object.assign({}, a.appReports, { [S.user.uid]: { r, at: Date.now(), name: shortName(S.me.name), n: (prev.n || 0) + 1 } });
+          const total = repCount(a) + 1;
+          let locked = total >= 2, wroteNew = true;
+          const upd = { appReports: reps, locked, repCount: total };
+          if (r === "repNoInstall") upd.errored = true;
+          try { await appRef(a.id).update(upd); }
+          catch (e) {
+            // rules cũ (3.6.7 trở xuống, chưa đăng rules 3.6.8) không cho
+            // repCount/errored: ghi lại theo luật cũ (khóa khi 2 người khác
+            // nhau) để báo cáo vẫn tới được chủ app; tính năng khóa theo
+            // tổng chỉ chạy đủ khi rules 3.6.8 đã được đăng lên Firebase.
+            wroteNew = false;
+            locked = Object.keys(reps).length >= 2;
+            await appRef(a.id).update({ appReports: reps, locked });
+          }
           a.appReports = reps; a.locked = locked;
+          if (wroteNew) { a.repCount = total; if (r === "repNoInstall") a.errored = true; }
+          // Đủ 2 báo cáo -> nhắn thêm 1 tin báo khóa cho chủ app, vào đúng
+          // chat với người vừa báo (điểm 4).
+          if (locked) {
+            try {
+              const lockText = t("reportLockMsg", { name: a.name });
+              const b3 = db.batch(), m3 = chatRef(id).collection("messages").doc();
+              b3.set(m3, { from: S.user.uid, text: lockText.slice(0, 1000), at: FV.serverTimestamp(), appName: a.name });
+              b3.update(chatRef(id), { lastMsg: lockText.slice(0, 200), updatedAt: FV.serverTimestamp(), lastFrom: S.user.uid });
+              await b3.commit();
+            } catch (e) { console.error(e); }
+          }
           closeTop(); toast(locked ? t("reportLocked") : t("reportOk"));
           const m = $("#main"); if (m && S.tab === "test") paintTest(m);
         } catch (e) { busy(b, false); toast(failMsg(e)); }
@@ -1202,13 +1283,54 @@
       .sort(([, x], [, y]) => (ms(x.at) || 0) - (ms(y.at) || 0));
     if (!reps.length) return "";
     return `<div class="issbox" data-stop>
-      <b>⚠ ${esc(t("repOwnerTitle", { n: reps.length }))}</b>
+      <b>⚠ ${esc(t("repOwnerTitle", { n: repCount(a) }))}</b>
       ${reps.map(([uid, x]) => `<div class="repmsg"><div class="rh"><b>${esc(repNameOf(a, uid, x))}</b><small>${x.at ? esc(dhm(ms(x.at))) : ""}</small></div>
-        <div>${esc(t(x.r))} <small>· ${esc(t(x.r + "H"))}</small></div>
-        <button class="btn ghost small" data-repchat="${esc(a.id)}" data-uid="${esc(uid)}" data-nm="${esc(repNameOf(a, uid, x))}">💬 ${esc(t("repChat"))}</button></div>`).join("")}
+        <div>${esc(t(x.r))} <small>· ${esc(t(x.r + "H"))}${x.n > 1 ? ` · ${esc(t("repTimes", { n: x.n }))}` : ""}</small></div>
+        <div class="btns"><button class="btn ghost small" data-repchat="${esc(a.id)}" data-uid="${esc(uid)}" data-nm="${esc(repNameOf(a, uid, x))}">💬 ${esc(t("repChat"))}</button>
+        <button class="btn ghost small" data-reprej="${esc(a.id)}" data-uid="${esc(uid)}" data-nm="${esc(repNameOf(a, uid, x))}">✕ ${esc(t("repReject"))}</button></div></div>`).join("")}
       ${a.locked ? `<div class="issme" style="margin-top:8px">🔒 ${esc(t("repLockedNote"))}</div>` : ""}
       <div class="btns"><button class="btn green small" data-iss="fixed" data-id="${esc(a.id)}">✓ ${esc(t("issFixed"))}</button>
         <button class="btn bl small" data-iss="reload" data-id="${esc(a.id)}">↻ ${esc(t("reloadApp"))}</button></div></div>`;
+  }
+  // Chủ app từ chối 1 báo cáo (điểm 6): người báo cáo bị trừ 5⭐ ("Từ chối
+  // thì mất 5* như test thôi"), báo cáo đó bị xóa khỏi appReports và trừ
+  // đúng số lần báo cáo của người đó khỏi repCount, mở khóa nếu repCount
+  // còn < 2, đồng thời nhắn tin báo cho người bị từ chối trong cùng luồng
+  // chat 1-1 với người đó (điểm 9) để cả chủ app và người bị từ chối đều thấy.
+  // Trừ sao trực tiếp trong cùng lần ghi xóa báo cáo — rules 3.6.8 cho
+  // phép chủ app trừ đúng 5⭐ của người đã báo cáo app của mình, kiểm chứng
+  // bằng get()/getAfter() nên không trừ lặp, không trừ nhầm người/app khác.
+  async function rejectReport(a, uid, name) {
+    const x = (a.appReports || {})[uid]; if (!x) return;
+    const n = x.n || 1;
+    if (!await ask(t("repRejectTitle", { name: name || t("repAnon") }), t("repReject"), true)) return;
+    const reps = Object.assign({}, a.appReports); delete reps[uid];
+    const total = Math.max(0, repCount(a) - n);
+    const locked = total >= 2;
+    try {
+      const b = db.batch();
+      b.update(appRef(a.id), { appReports: reps, repCount: total, locked });
+      b.update(db.collection("users").doc(uid), { stars: FV.increment(-5), penApp: a.id });
+      await b.commit();
+    } catch (e) {
+      // rules cũ chưa cho trừ sao của người khác: vẫn xóa báo cáo + mở
+      // khóa (bản thân việc từ chối không bị kẹt), chỉ chưa trừ được 5⭐.
+      // Thử ghi có repCount trước, rồi ghi theo luật cũ (không có repCount)
+      // nếu rules trên máy chủ vẫn là bản cũ.
+      try { await appRef(a.id).update({ appReports: reps, repCount: total, locked }); }
+      catch (e2) {
+        try { await appRef(a.id).update({ appReports: reps, locked }); }
+        catch (e3) { toast(failMsg(e3)); return; }
+      }
+      toast(t("repRejectNoStars"));
+    }
+    a.appReports = reps; a.repCount = total; a.locked = locked;
+    const sa = (S.apps || []).find(y => y.id === a.id); if (sa) { sa.appReports = reps; sa.repCount = total; sa.locked = locked; }
+    markMineSeen(a.id); // đã xử lý xong báo cáo -> không còn tính là mới
+    try { await sendChatTo(a, uid, t("repRejectMsg", { name: a.name }), name); } catch (e) { console.error(e); }
+    toast(t("repRejectOk"));
+    const m = $("#main"); if (m && S.tab === "mine") paintMine(m);
+    refreshMineBadge();
   }
   // ================================================================ TAB: App của tôi (không giới hạn số app)
   const okDays = ts => ts.filter(x => (x.joinDay || "9999") <= addDays(today(), -13)).length;
@@ -1266,9 +1388,12 @@
       if (b.dataset.iss === "console") return openUrl(CONSOLE_URL);
       busy(b, true);
       try {
-        await appRef(b.dataset.id).update({ issues: {}, errored: false, appReports: {}, locked: false });
-        const a = S.mine.find(x => x.id === b.dataset.id); if (a) { a.issues = {}; a.errored = false; a.appReports = {}; a.locked = false; }
-        const sa = (S.apps || []).find(x => x.id === b.dataset.id); if (sa) { sa.errored = false; sa.appReports = {}; sa.locked = false; }
+        // Ghi có repCount: 0 trước (rules 3.6.8); rules cũ chưa biết trường
+        // này thì ghi lại không có repCount để nút vẫn chạy được.
+        try { await appRef(b.dataset.id).update({ issues: {}, errored: false, appReports: {}, locked: false, repCount: 0 }); }
+        catch (e0) { await appRef(b.dataset.id).update({ issues: {}, errored: false, appReports: {}, locked: false }); }
+        const a = S.mine.find(x => x.id === b.dataset.id); if (a) { a.issues = {}; a.errored = false; a.appReports = {}; a.locked = false; a.repCount = 0; }
+        const sa = (S.apps || []).find(x => x.id === b.dataset.id); if (sa) { sa.errored = false; sa.appReports = {}; sa.locked = false; sa.repCount = 0; }
         markMineSeen(b.dataset.id); // đã xử lý xong báo cáo -> không còn tính là mới
         toast(t("issCleared")); paintMine(m); refreshMineBadge();
       } catch (e) { busy(b, false); toast(failMsg(e)); }
@@ -1278,6 +1403,12 @@
       const a = S.mine.find(x => x.id === b.dataset.repchat);
       const uid = b.dataset.uid; if (!a || !uid) return;
       openChatWithReporter(a, uid, b.dataset.nm || "");
+    });
+    $$("[data-reprej]", m).forEach(b => b.onclick = ev => {
+      ev.stopPropagation();
+      const a = S.mine.find(x => x.id === b.dataset.reprej);
+      const uid = b.dataset.uid; if (!a || !uid) return;
+      rejectReport(a, uid, b.dataset.nm || "");
     });
     $$("[data-mine]", m).forEach(el => el.addEventListener("click", e => {
       if (e.target.closest("[data-stop]")) return;
@@ -1821,6 +1952,16 @@
   // tách theo từng app nữa (cùng 1 người báo cáo nhiều app vẫn chỉ 1 mục).
   const otherUidOf = c => (c.participants || []).find(u => u !== S.user.uid);
   const otherNameOf = c => { const o = otherUidOf(c); return (c.names && c.names[o]) || (o === c.ownerUid ? c.ownerName : "") || t("repAnon"); };
+  // Tên app của 1 chat (điểm 2): ưu tiên appName lưu trên chat, rồi tra theo
+  // appId — kể cả chat cũ chưa có appName (tách appId từ đầu id chat dạng
+  // "appId_uid1_uid2"), cuối cùng tra trong danh sách app đã tải.
+  function chatAppName(c) {
+    if (!c) return "";
+    if (c.appName) return c.appName;
+    const id = c.appId || String(c.id || "").split("_")[0];
+    const a = (S.apps || []).find(x => x.id === id) || (S.mine || []).find(x => x.id === id);
+    return a ? a.name : "";
+  }
   function groupChats(list) {
     const map = new Map();
     (list || []).forEach(c => { const o = otherUidOf(c); if (!o) return;
@@ -1830,6 +1971,7 @@
     groups.forEach(g => {
       g.chats.sort((x, y) => ms(y.updatedAt) - ms(x.updatedAt));
       g.last = g.chats[0];
+      g.lastApp = chatAppName(g.last); // tên app của tin mới nhất
       g.unread = g.chats.filter(isChatUnread).length;
       g.apps = [...new Set(g.chats.map(c => c.appName).filter(Boolean))];
       g.name = g.chats.map(otherNameOf).find(Boolean) || t("repAnon");
@@ -1914,6 +2056,31 @@
   }
   const chatRef = id => db.collection("chats").doc(id);
   function chatIdFor(a, otherUid) { const uids = [S.user.uid, otherUid].sort(); return a.id + "_" + uids[0] + "_" + uids[1]; }
+  // Gửi 1 tin nhắn chat tới 1 người cụ thể về 1 app (điểm 5/6/9): tạo chat
+  // 1-1 nếu chưa có rồi ghi tin nhắn; trả về id chat (null nếu lỗi).
+  // Tin nhắn này hiện trong luồng chat gộp theo người ở tab Chat của cả
+  // người gửi lẫn người nhận, như tin nhắn thường.
+  async function sendChatTo(a, uid, text, name) {
+    const id = await ensureChatWith(a, uid, name);
+    if (!id) return null;
+    const b = db.batch(), mr = chatRef(id).collection("messages").doc();
+    // Ghi kèm tên app ngay trong tin để mỗi tin tự mang nhãn app của nó.
+    b.set(mr, { from: S.user.uid, text: String(text).slice(0, 1000), at: FV.serverTimestamp(), appName: a.name });
+    b.update(chatRef(id), { lastMsg: String(text).slice(0, 200), updatedAt: FV.serverTimestamp(), lastFrom: S.user.uid });
+    await b.commit();
+    return id;
+  }
+  // Tạo/lấy chat 1-1 với 1 người cụ thể về 1 app (chủ app hoặc người báo cáo).
+  async function ensureChatWith(a, uid, name) {
+    const id = chatIdFor(a, uid);
+    try {
+      const snap = await chatRef(id).get();
+      if (!snap.exists) await chatRef(id).set({ appId: a.id, appName: a.name, ownerUid: a.ownerUid, ownerName: a.ownerName || "",
+        participants: [S.user.uid, uid], names: { [S.user.uid]: S.me.name, [uid]: name || "" },
+        lastMsg: "", updatedAt: FV.serverTimestamp() });
+      return id;
+    } catch (e) { toast(failMsg(e)); return null; }
+  }
   async function ensureChat(a) {
     // Tạo cuộc chat 1-1 với chủ app nếu chưa có, trả về id chat (null nếu lỗi).
     const id = chatIdFor(a, a.ownerUid);
@@ -1962,7 +2129,7 @@
       return list;
     };
     group().forEach(c => markChatRead(c.id));
-    const apps = [...new Set(group().map(c => c.appName).filter(Boolean))];
+    const apps = [...new Set(group().map(c => chatAppName(c)).filter(Boolean))];
     const pg = page(otherName || t("chatTitle"), `<div class="chatwrap"><div class="chatlog" id="clog"><div class="spinner"></div></div>
       <div class="chatbox"><input id="cmsg" maxlength="1000" placeholder="${esc(t("chatPh"))}"><button class="btn bl" id="csend">${esc(t("chatSend"))}</button></div></div>`);
     pg.classList.add("chatpg");
@@ -1972,13 +2139,15 @@
     const byChat = {}; // chatId -> [tin nhắn]
     const unsubs = [];
     const subscribed = new Set();
-    const appNameOf = id => { const c = group().find(x => x.id === id) || (seed && seed.id === id ? seed : null); return c ? (c.appName || "") : ""; };
+    const appNameOf = id => { const c = group().find(x => x.id === id) || (seed && seed.id === id ? seed : null); return chatAppName(c); };
     function paint() {
       const all = [];
       Object.entries(byChat).forEach(([cid, rows]) => rows.forEach(m => all.push({ cid, m })));
       all.sort((x, y) => (ms(x.m.at) || 1e15) - (ms(y.m.at) || 1e15));
       log.innerHTML = all.length ? all.map(({ cid, m }) => {
-        const tag = appNameOf(cid);
+        // Nhãn tên app của từng tin (điểm 2): ưu tiên tên app ghi kèm ngay
+        // trong tin, rồi tra theo chat chứa tin đó (kể cả chat cũ).
+        const tag = m.appName || appNameOf(cid);
         return `<div class="chatmsg ${m.from === S.user.uid ? "out" : "in"}">${tag ? `<small class="apptag">${esc(tag)}</small>` : ""}<div>${esc(m.text)}</div><small>${m.at ? hm(ms(m.at)) : ""}</small></div>`;
       }).join("") : `<div class="empty"><p>${esc(t("chatEmpty"))}</p></div>`;
       log.scrollTop = log.scrollHeight;
@@ -2011,7 +2180,7 @@
       inp.value = "";
       try {
         const b = db.batch(), mr = chatRef(target.id).collection("messages").doc();
-        b.set(mr, { from: S.user.uid, text: text.slice(0, 1000), at: FV.serverTimestamp() });
+        b.set(mr, { from: S.user.uid, text: text.slice(0, 1000), at: FV.serverTimestamp(), appName: chatAppName(target) });
         b.update(chatRef(target.id), { lastMsg: text.slice(0, 200), updatedAt: FV.serverTimestamp(), lastFrom: S.user.uid });
         await b.commit();
       } catch (e) { toast(failMsg(e)); inp.value = text; } finally { btn.disabled = false; }
@@ -2033,10 +2202,10 @@
         list.forEach(backfillChatSender);
       }
       if (S.tab !== "chat") return;
-      // 1 người = 1 hàng: tên người, tin mới nhất, tổng chưa đọc, tên các app
+      // 1 người = 1 hàng: tên người, tin mới nhất + tên app của tin đó, tổng chưa đọc
       const groups = groupChats(list);
       m.innerHTML = header(t("tabChat"), "", topRight()) + (groups.length ? groups.map(g => {
-        return `<div class="lrow" data-person="${esc(g.uid)}">${iconHtml({ name: g.name, pkg: g.last.appId }, "s")}<div class="g"><div class="nm ell">${esc(g.name)}<small>${esc(g.apps.join(" · "))}</small></div><div class="mt"><span class="ell">${esc(g.last.lastMsg || t("chatEmpty"))}</span></div></div>${g.unread ? `<span class="ucnt">${g.unread > 9 ? "9+" : g.unread}</span>` : ""}<span class="go">💬</span></div>`;
+        return `<div class="lrow" data-person="${esc(g.uid)}">${iconHtml({ name: g.name, pkg: g.last.appId }, "s")}<div class="g"><div class="nm ell">${esc(g.name)}<small>${esc(g.lastApp || g.apps.join(" · "))}</small></div><div class="mt"><span class="ell">${esc(g.last.lastMsg || t("chatEmpty"))}</span></div></div>${g.unread ? `<span class="ucnt">${g.unread > 9 ? "9+" : g.unread}</span>` : ""}<span class="go">💬</span></div>`;
       }).join("") : `<div class="empty"><div class="big">💬</div><p>${esc(t("noChats"))}</p></div>`);
       $$("[data-person]", m).forEach(el => el.onclick = () => { const g = groups.find(x => x.uid === el.dataset.person); if (!g) return;
         const d = el.querySelector(".ucnt"); if (d) d.remove(); // tắt dấu đỏ trên dòng này ngay
