@@ -11,8 +11,8 @@ android {
         applicationId 'vn.tester12.free'
         minSdk 26
         targetSdk 36
-        versionCode 22
-        versionName '3.6.8'
+        versionCode 23
+        versionName '3.6.9'
         manifestPlaceholders = [appLabel: '@string/app_name']
     }
 
