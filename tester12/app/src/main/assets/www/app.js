@@ -6,6 +6,8 @@
   const $ = (s, el) => (el || document).querySelector(s);
   const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
   const A = window.Android || null;
+  const ADMIN_UID = window.ADMIN_UID || "";
+  const ADMIN_NAME = window.ADMIN_NAME || "Phong";
   const ST = window.STARS;
   const CG = window.COMMUNITY_GROUP;
   const root = $("#root"), layer = $("#layer");
@@ -240,7 +242,7 @@
     applyStatusBar();
     if (backFromApp()) return;
     if (curTest && curTest.pg.isConnected) { curTest.paint(); return; }
-    if (S.user && S.me && !stack.length && (S.tab === "test" || S.tab === "chat")) { if (S.tab === "test") S.sub = "act"; renderTab(); }
+    if (S.user && S.me && !stack.length && (S.tab === "test" || S.tab === "chat")) { renderTab(); } // quay lại app chỉ vẽ lại, giữ nguyên cột đang xem (3.7.0)
   };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) backFromApp(); });
 
@@ -1124,7 +1126,7 @@
   // sau khi test xong: cộng sao + gợi ý app tiếp theo
   function afterTest(a, stars, bonus, completed) {
     closeAll(); curTest = null;
-    S.sub = "act"; // test xong ở lại cột Chưa test (3.6.8, thay hành vi 3.6.5)
+    // test xong ở lại đúng cột đang xem (3.7.0, thay hành vi 3.6.8: trước đây ép về Chưa test)
     const m = $("#main"); if (m && S.tab === "test") paintTest(m);
     const n = missionN(), tt = missionT(), nxt = nextApp(a.id);
     sheet(`<div style="text-align:center">
@@ -1748,14 +1750,36 @@
       $("#picon", pg).onclick = async () => {
         const d = await pickImage({ square: 160, limit: 60000 });
         if (!d) { toast(t("imgBad")); return; }
-        icon = d; $("#picon", pg).innerHTML = `<img src="${d}" alt="">`;
+        icon = d; autoIcon = false; $("#picon", pg).innerHTML = `<img src="${d}" alt="">`;
       };
       const nm = $("#pname", pg), ins = $("#pinstr", pg), lk = $("#plink", pg);
-      nm.oninput = () => $("#pnc", pg).textContent = nm.value.length;
+      let lastAutoPkg = ""; // package đã thử tự điền (để không gọi cầu native lặp lại khi gõ)
+      let lastAutoName = ""; // tên vừa tự điền (user sửa tay thì xóa dấu để link đổi không xóa tên user)
+      let autoIcon = false; // icon hiện tại có phải do tự điền không
+      nm.oninput = () => { $("#pnc", pg).textContent = nm.value.length; if (nm.value !== lastAutoName) lastAutoName = ""; };
       ins.oninput = () => $("#pic", pg).textContent = ins.value.length;
       lk.oninput = () => {
         const p = pkgFrom(lk.value);
         $("#ppkg", pg).innerHTML = isPkg(p) ? `✓ <b style="color:var(--green)">${esc(p)}</b>` : esc(t("playLinkHint"));
+        // App đã cài trên máy -> tự điền tên + icon từ hệ thống (3.7.0).
+        // Chỉ điền tên khi ô tên còn trống, chỉ lấy icon khi chưa có icon;
+        // người dùng sửa lại được cả hai. App chưa cài thì giữ nhập tay.
+        if (isPkg(p) && p !== lastAutoPkg) {
+          // Đổi link sang app khác: xóa phần tự điền cũ nếu user chưa sửa tay,
+          // để tên/icon cũ không dính sang app mới.
+          if (lastAutoName && nm.value === lastAutoName) { nm.value = ""; lastAutoName = ""; nm.oninput(); }
+          if (autoIcon && icon) { icon = ""; autoIcon = false; $("#picon", pg).innerHTML = `<div>${IC.img}<div>${esc(t("uploadIcon"))} <span style="color:var(--red)">*</span></div></div>`; }
+          lastAutoPkg = p;
+          if (A && A.appInfo) {
+            try {
+              const info = JSON.parse(A.appInfo(p) || "null");
+              if (info && info.label) {
+                if (!nm.value.trim()) { nm.value = String(info.label).slice(0, 30); lastAutoName = nm.value; nm.oninput(); }
+                if (info.icon && !icon) { icon = info.icon; autoIcon = true; $("#picon", pg).innerHTML = `<img src="${esc(icon)}" alt="">`; }
+              }
+            } catch (e) {}
+          }
+        } else if (!isPkg(p)) lastAutoPkg = "";
       };
       $$("[data-chip]", pg).forEach(b => b.onclick = () => {
         const add = t(b.dataset.chip + "T");
@@ -2095,6 +2119,17 @@
       return id;
     } catch (e) { toast(failMsg(e)); return null; }
   }
+  // Chat 1-1 với quản trị viên (Phong) từ mục "Liên hệ chúng tôi" ở Hồ sơ.
+  // Dùng 1 "app" ảo làm ngữ cảnh chat: id chat = "contact_<uid1>_<uid2>"
+  // (chatIdFor), ownerUid = ADMIN_UID nên đúng luật Firestore (ownerUid phải
+  // nằm trong participants, appName <= 50 ký tự). Bấm lần đầu thì chat mới
+  // tạo, các lần sau mở lại đúng luồng cũ; tab Chat gom theo người nên chỉ
+  // hiện 1 dòng "Phong", nhắn trong đó Phong đọc được ngay.
+  async function openChatWithAdmin() {
+    if (!ADMIN_UID) { toast(t("contactNoAdmin")); return; }
+    if (ADMIN_UID === S.user.uid) { toast(t("contactSelf")); return; }
+    openChatForApp({ id: "contact", name: "12 Testers Free", ownerUid: ADMIN_UID, ownerName: ADMIN_NAME });
+  }
   async function openChatForApp(a) {
     if (a.ownerUid === S.user.uid) return;
     const id = await ensureChat(a);
@@ -2256,6 +2291,8 @@
       </div>
       <div class="card rate"><div class="mi" data-m="rate" style="border:0;padding:4px 0">
         <div style="font-size:24px">⭐</div><div class="grow"><b>${esc(t("rateTitle"))}</b><span class="sub">${esc(t("rateBody"))}</span></div><span class="chev">${IC.chev}</span></div></div>
+      <div class="card"><div class="mi" data-m="contact" style="border:0;padding:4px 0">
+        <div style="font-size:24px">💬</div><div class="grow"><b>${esc(t("contactTitle"))}</b><span class="sub">${esc(t("contactBody"))}</span></div><span class="chev">${IC.chev}</span></div></div>
       <div class="foot"><button class="link muted" id="mout">${esc(t("logout"))}</button><button class="link muted" id="mdel" style="color:var(--red)">${esc(t("deleteAcc"))}</button></div>
       <p class="sub" style="text-align:center;margin-top:6px;font-size:12px">v${esc(A && A.appVersion ? A.appVersion() : "web")}</p></div>`;
     $("#medit").onclick = editProfile;
@@ -2275,6 +2312,7 @@
       else if (k === "group") sheet(onboardHtml(true), bindOnboard);
       else if (k === "batt") sheet(`<h2>🔋 ${esc(t("battL"))}</h2><p class="sub" style="margin-top:0">${esc(t("battBody"))}</p><button class="btn block bl" data-close>${esc(t("gotIt"))}</button>`, el => $("[data-close]", el).onclick = closeTop);
       else if (k === "rate") openUrl(A ? "market://details?id=" + OUR_PACKAGE : playUrl(OUR_PACKAGE));
+      else if (k === "contact") openChatWithAdmin();
     });
     $("#mout").onclick = () => signOut();
     $("#mdel").onclick = deleteAccount;
