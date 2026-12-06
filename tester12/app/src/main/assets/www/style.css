@@ -523,7 +523,7 @@ nav.tabs .chatbadge { position: absolute; top: 2px; right: calc(50% - 24px); min
 .urdot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); flex: none; }
 
 /* ---------- 3.6.1: màn Hồ sơ vừa 1 màn hình, không cuộn ---------- */
-.mepg .ph { margin: 2px 0 10px; }
+.mepg .ph { margin: calc(-12px - var(--sb)) -12px 10px; padding-top: calc(6px + var(--sb)); }
 .mepg .ph h1 { font-size: 22px; }
 .mepg .card { padding: 9px 12px; margin-bottom: 8px; }
 .mepg .prow { gap: 10px; }
