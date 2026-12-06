@@ -32,7 +32,16 @@ window.STARS = {
 // Package của chính app này (nút "Đánh giá trên Google Play")
 window.OUR_PACKAGE = "vn.tester12.free";
 
+// Tài khoản quản trị (Phong) cho mục "Liên hệ chúng tôi" ở Hồ sơ:
+// bấm vào mở chat 1-1 với Phong trong app (không cần gửi email).
+// ĐÂY LÀ UID FIREBASE, KHÔNG PHẢI EMAIL. Lấy ở 1 trong 2 chỗ:
+//  - Firebase Console > Authentication > Users > trananhphongtb@gmail.com > User UID, hoặc
+//  - Firestore > collection "apps" > doc bất kỳ của Phong > trường ownerUid.
+// Để trống "" thì bấm vào mục liên hệ chỉ hiện thông báo, không mở chat.
+window.ADMIN_UID = "VKD3L2WGnVSZo9wVicj3IFgW3LG3";
+window.ADMIN_NAME = "Phong";
+
 // Mã phiên bản của app (đồng bộ với versionCode trong app/build.gradle).
 // Khi mở app, app so sánh số này với latestVersionCode trong Firestore (config/app):
 // nếu có bản mới hơn thì hiện thông báo yêu cầu cập nhật ngay.
-window.APP_VERSION_CODE = 23;
+window.APP_VERSION_CODE = 24;
