@@ -5,9 +5,13 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -41,7 +45,6 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 import org.json.JSONObject;
 
 import android.database.Cursor;
-import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
@@ -361,6 +364,55 @@ public class MainActivity extends Activity {
         return out;
     }
 
+    /** Drawable (icon app) -> Bitmap vuông tối đa maxSide px; icon adaptive vẽ lên canvas. */
+    Bitmap drawableBitmap(Drawable d, int maxSide) {
+        if (d == null) return null;
+        Bitmap bmp;
+        if (d instanceof android.graphics.drawable.BitmapDrawable) {
+            Bitmap src = ((android.graphics.drawable.BitmapDrawable) d).getBitmap();
+            if (src == null) return null;
+            bmp = src.copy(Bitmap.Config.ARGB_8888, false);
+            if (bmp == null) return null;
+        } else {
+            int w = d.getIntrinsicWidth() > 0 ? d.getIntrinsicWidth() : maxSide;
+            int h = d.getIntrinsicHeight() > 0 ? d.getIntrinsicHeight() : maxSide;
+            bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bmp);
+            d.setBounds(0, 0, w, h);
+            d.draw(c);
+        }
+        int s = Math.max(bmp.getWidth(), bmp.getHeight());
+        if (s > maxSide) {
+            float k = maxSide / (float) s;
+            Bitmap sc = Bitmap.createScaledBitmap(bmp, Math.round(bmp.getWidth() * k), Math.round(bmp.getHeight() * k), true);
+            if (sc != bmp) bmp.recycle();
+            bmp = sc;
+        }
+        return bmp;
+    }
+
+    /** Bitmap -> chuỗi data URL, ưu tiên PNG (giữ nền trong suốt); quá dài thì JPEG nền trắng. */
+    String bitmapDataUrl(Bitmap bmp, int limit) {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, bo);
+        String out = "data:image/png;base64," + Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
+        if (out.length() <= limit) return out;
+        Bitmap bg = Bitmap.createBitmap(bmp.getWidth(), bmp.getHeight(), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bg);
+        c.drawColor(Color.WHITE);
+        c.drawBitmap(bmp, 0, 0, null);
+        int q = 85;
+        for (int i = 0; i < 5; i++) {
+            bo = new ByteArrayOutputStream();
+            bg.compress(Bitmap.CompressFormat.JPEG, q, bo);
+            out = "data:image/jpeg;base64," + Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
+            if (out.length() <= limit || q <= 40) break;
+            q -= 12;
+        }
+        bg.recycle();
+        return out;
+    }
+
     /** Hiện bảng chọn tài khoản Google của máy, trả ID token cho JavaScript (Firebase dùng để đăng nhập). */
     void googleSignIn(String webClientId) {
         GetSignInWithGoogleOption opt = new GetSignInWithGoogleOption.Builder(webClientId).build();
@@ -539,6 +591,28 @@ public class MainActivity extends Activity {
                 return String.valueOf(v);
             } catch (Exception e) {
                 return "0";
+            }
+        }
+
+        /** Tên hiển thị + icon của 1 app đã cài (JSON {"label","icon"}); "" nếu chưa cài (3.7.0).
+            JS dùng để tự điền tên + icon khi đăng app bằng link Play. Không cần quyền mới:
+            getApplicationInfo dùng được ngay như isInstalled đang dùng. */
+        @JavascriptInterface
+        public String appInfo(String packageName) {
+            try {
+                PackageManager pm = getPackageManager();
+                ApplicationInfo ai = pm.getApplicationInfo(packageName, 0);
+                String label = String.valueOf(pm.getApplicationLabel(ai));
+                Bitmap bmp = drawableBitmap(pm.getApplicationIcon(ai), 160);
+                if (bmp == null) return "";
+                String icon = bitmapDataUrl(bmp, 60000);
+                bmp.recycle();
+                JSONObject o = new JSONObject();
+                o.put("label", label);
+                o.put("icon", icon);
+                return o.toString();
+            } catch (Exception e) {
+                return "";
             }
         }
 
