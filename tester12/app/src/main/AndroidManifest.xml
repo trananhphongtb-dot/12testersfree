@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Bắt buộc từ Android 9 để hộp thoại gỡ của hệ thống hiện ra khi bấm Gỡ;
+         thiếu quyền này hệ thống đóng lặng lẽ, không hiện gì (lỗi Phong báo 13/12) -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <!-- Để nút "Mở app" tìm được app đang test đã cài trên máy -->
     <queries>
