@@ -94,19 +94,28 @@
     if (A && A.openApp) { try { A.openApp(a.pkg); return; } catch (e) {} }
     openUrl(playUrl(a.pkg));
   }
-  // Gỡ app khỏi máy: mở thẳng trang Google Play của app đó để bấm nút Gỡ ở
-  // đó (Phong: nút gỡ trên CH Play nhanh hơn hệ thống). Đường gọi hộp thoại
-  // gỡ của hệ thống (ACTION_DELETE) đã bỏ: trên máy Phong sau khi bấm xác
-  // nhận không có gì xảy ra. Bảng xác nhận trong app vẫn giữ.
+  // Gỡ app khỏi máy: gọi thẳng hộp thoại gỡ của hệ thống qua cầu
+  // A.uninstallApp (ACTION_DELETE trong MainActivity) — bấm Gỡ là hiện hộp
+  // thoại "Gỡ cài đặt X?" của Android, bấm xác nhận là gỡ luôn, không phải
+  // sang CH Play (Phong chốt 12/12, giống app đối thủ). Hộp thoại hệ thống
+  // là bước xác nhận duy nhất nên không còn bảng hỏi trong app nữa. Không
+  // có cầu (chạy web) thì mở trang Play trên web; cầu lỗi thì lùi market://.
   function uninstallApp(pkg) {
     if (!pkg) return "missing";
-    openUrl(A ? "market://details?id=" + pkg : playUrl(pkg));
+    if (A && A.uninstallApp) {
+      try { A.uninstallApp(pkg); return "system"; } catch (e) {}
+      openUrl("market://details?id=" + pkg);
+      return "play";
+    }
+    openUrl(playUrl(pkg));
     return "play";
   }
-  async function uninstallTap(a) {
-    if (!(await ask(t("uninstallAsk", { name: a.name }), t("uninstallBtn"), true))) return;
+  function uninstallTap(a) {
+    if (!a || !a.pkg) return;
+    // App không còn trên máy (nút Gỡ ở trang chi tiết vẫn hiện) thì không
+    // gọi hộp thoại hệ thống nữa — báo nhẹ là đã gỡ rồi.
+    if (A && A.isInstalled && !A.isInstalled(a.pkg)) { toast("✓ " + t("removedLbl")); return; }
     uninstallApp(a.pkg);
-    toast(t("uninstallOpenPlay"));
   }
   const optinUrl = pkg => "https://play.google.com/apps/testing/" + pkg;
   const playUrl = pkg => "https://play.google.com/store/apps/details?id=" + pkg;
@@ -885,7 +894,7 @@
     return `<div class="lrow ${own ? "own" : ""}" data-app="${esc(a.id)}">${iconHtml(a, "s")}
       <div class="g"><div class="nm ell">${esc(a.name)}<small>${esc(shortName(a.ownerName))}</small></div>
         <div class="bd">${bd.join("")}</div>
-        <div class="mt"><span>👥 ${esc(t("nInstalled", { n: tc }))} · ${esc(t("nTested", { n: tc }))}</span><span>📅 ${up}/${BASE_DAYS + EXT_DAYS * extCount(a)}</span><span>${daysLeft(a) >= 0 ? esc(t("daysLeft", { n: daysLeft(a) })) : esc(t("expiredLbl"))}</span></div></div>${acts}</div>`;
+        <div class="mt"><span>👥 ${esc(t("nInstalled", { n: tc }))} · ${esc(t("nTested", { n: tc }))}</span><span>📅 ${up}/${BASE_DAYS + EXT_DAYS * extCount(a)}</span></div></div>${acts}</div>`;
   }
   function missionCard() {
     const n = missionN(), tt = missionT(), nxt = nextApp(""), l = Math.max(0, tt - n);
@@ -1335,7 +1344,6 @@
     refreshMineBadge();
   }
   // ================================================================ TAB: App của tôi (không giới hạn số app)
-  const okDays = ts => ts.filter(x => (x.joinDay || "9999") <= addDays(today(), -13)).length;
   const pendOf = a => (S.mineT[a.id] || []).reduce((s, x) => s + dayInfo(x).pending.length, 0);
   const actMine = () => (S.mine || []).filter(a => !a.done);
   async function renderMine(m) {
@@ -1428,12 +1436,15 @@
   // thông báo gọn trên nút Mở cùng với số ảnh chờ duyệt.
   const repNewCount = a => { const snap = mineSeen(a.id); const rep = repCount(a); return snap ? Math.max(0, rep - (snap.rep || 0)) : rep; };
   function mineCard(a) {
-    const ts = S.mineT[a.id] || [], n = ts.length, target = a.target || 12, pend = pendOf(a), od = okDays(ts);
+    const ts = S.mineT[a.id] || [], n = ts.length, target = a.target || 12, pend = pendOf(a);
     const open = S.openMine === a.id;
-    const chips = [`<span class="chip">👥 ${n}/${target}</span>`, `<span class="chip ${od >= target ? "w" : ""}">🏁 ${esc(t("fullDays", { a: od, b: target }))}</span>`];
+    // Bộ đếm ngày như thẻ Test: 📅 ngày thứ x / tổng ngày (14 + 7 mỗi lần
+    // gia hạn, extCount). Phong 12/12: bỏ chip 🏁 "Đủ 14 ngày", chỉ cần
+    // lịch x/14, gia hạn thêm 7 ngày thì x/21. Đủ kỳ thì chip đảo màu.
+    const up = daysUp(a), total = BASE_DAYS + EXT_DAYS * extCount(a);
+    const chips = [`<span class="chip">👥 ${n}/${target}</span>`, `<span class="chip ${up >= total ? "w" : ""}">📅 ${up}/${total}</span>`];
     if (a.paused) chips.unshift(`<span class="chip wa">⏸ ${esc(t("bPaused"))}</span>`);
     if (isExpired(a)) chips.unshift(`<span class="chip wa">⏰ ${esc(t("expiredLbl"))}</span>`);
-    chips.push(`<span class="chip">${daysLeft(a) >= 0 ? esc(t("daysLeft", { n: daysLeft(a) })) : esc(t("expiredLbl"))}</span>`);
     if (a.active === false) chips.unshift(`<span class="chip">${esc(t("hidden"))}</span>`);
     // 2 icon nhỏ gọn ngay trên nút Mở: ảnh chờ duyệt / báo cáo mới
     const rn = repNewCount(a);
